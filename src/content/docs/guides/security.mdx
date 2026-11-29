@@ -1,0 +1,171 @@
+---
+title: Security
+description: TLS listeners, SASL PLAIN and SCRAM, users, ACLs, console login, and client settings.
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import Diagram from '../../../components/Diagram.astro';
+
+VayuMQ implements Kafka's security model, so Kafka clients and tools configure it the same way:
+
+- **Listeners**: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`, several at once.
+- **TLS** with rustls, optional client certificates (mTLS).
+- **SASL**: `SCRAM-SHA-256`, `SCRAM-SHA-512` (default) and `PLAIN`. Only SCRAM credentials (salt, StoredKey, ServerKey) are stored, never passwords.
+- **ACLs**: Kafka's `StandardAuthorizer` rules, managed with `vayu acl` or `kafka-acls.sh`.
+
+<Diagram name="08-security-handshake" alt="Sequence: TLS handshake, SASL SCRAM exchange, then ACL check per request" />
+
+## A secure broker in five steps
+
+This walkthrough was run as written on 2026-11-28, with port 9594 in place of 9093.
+
+<Steps>
+
+1. **Certificates.** Use your own CA in production; for a test, make one with openssl:
+
+    ```sh
+    openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=VayuMQ Demo CA" -keyout ca-key.pem -out ca.pem
+    openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout server-key.pem -out server.csr
+    openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 365 \
+      -extfile <(printf "subjectAltName=DNS:localhost,IP:127.0.0.1") -out server.pem
+    ```
+
+2. **First user, with the broker stopped.** `--data-dir` edits the user store directly. The password comes from `VAYU_USER_PASSWORD` or stdin.
+
+    ```sh
+    VAYU_USER_PASSWORD=admin-secret vayu user add admin --data-dir ./data
+    ```
+
+    ```text
+    user admin saved in ./data; a running broker picks it up on restart
+    ```
+
+3. **Start with a `SASL_SSL` listener and ACLs on.**
+
+    ```sh
+    vayu start --data-dir ./data --listen SASL_SSL://0.0.0.0:9093 \
+      --ssl-cert server.pem --ssl-key server-key.pem \
+      --authorizer --super-users User:admin
+    ```
+
+4. **Add users and ACLs over the Kafka API**, as the admin. Client settings can come from the environment:
+
+    ```sh
+    export VAYU_BOOTSTRAP=localhost:9093 VAYU_CA=ca.pem VAYU_SASL_MECHANISM=SCRAM-SHA-512
+    export VAYU_USERNAME=admin VAYU_PASSWORD=admin-secret
+
+    VAYU_USER_PASSWORD=alice-secret vayu user add alice
+    vayu topic create orders --partitions 3
+    vayu acl add --allow-principal User:alice --operation Write --operation Describe --topic orders
+    vayu acl list
+    ```
+
+    ```text
+    user alice saved
+    Created topic orders.
+    ACLs added
+    TOPIC orders LITERAL
+      ALLOW User:alice WRITE from host *
+      ALLOW User:alice DESCRIBE from host *
+    ```
+
+5. **Check it.** Alice may write to `orders` but not to `payments`; a wrong password is refused:
+
+    ```sh
+    echo "order-1" | VAYU_USERNAME=alice VAYU_PASSWORD=alice-secret vayu produce orders     # ok
+    echo "nope" | VAYU_USERNAME=alice VAYU_PASSWORD=alice-secret vayu produce payments
+    echo "nope" | VAYU_PASSWORD=wrong vayu produce orders
+    ```
+
+    ```text
+    Error: topic payments: broker error 29 TOPIC_AUTHORIZATION_FAILED
+    Error: SASL SCRAM-SHA-512 login as admin at localhost:9093
+    Caused by:
+        Authentication failed during authentication due to invalid credentials with SASL mechanism SCRAM-SHA-512
+    ```
+
+</Steps>
+
+## Kafka client settings
+
+<Tabs syncKey="lang">
+<TabItem label="Kafka CLI / Java">
+```properties
+# client.properties
+security.protocol=SASL_SSL
+sasl.mechanism=SCRAM-SHA-512
+sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="alice" password="alice-secret";
+ssl.truststore.type=PEM
+ssl.truststore.location=/path/to/ca.pem
+```
+
+```sh
+echo "hello" | kafka-console-producer.sh --bootstrap-server localhost:9093 --topic orders --command-config client.properties
+```
+</TabItem>
+<TabItem label="Python">
+```python
+from confluent_kafka import Producer
+
+p = Producer({
+    "bootstrap.servers": "localhost:9093",
+    "security.protocol": "SASL_SSL",
+    "sasl.mechanism": "SCRAM-SHA-512",
+    "sasl.username": "alice",
+    "sasl.password": "alice-secret",
+    "ssl.ca.location": "ca.pem",
+})
+```
+</TabItem>
+<TabItem label="vayu">
+```sh
+vayu produce orders -b localhost:9093 --ca ca.pem \
+  --sasl-mechanism SCRAM-SHA-512 --username alice   # password from VAYU_PASSWORD
+```
+</TabItem>
+</Tabs>
+
+All three were run against VayuMQ on 2026-11-28 (Kafka 4.3.1 console producer, confluent-kafka 2.16.2, vayu 0.0.1), including the two-listener setup below.
+
+## Several listeners
+
+Kafka-style listener lists work, for example TLS for remote clients and plain loopback for local tools:
+
+```sh
+vayu start --listen SASL_SSL://0.0.0.0:9093,PLAINTEXT://127.0.0.1:9092 --ssl-cert server.pem --ssl-key server-key.pem
+```
+
+With `--advertised-port`, only the first listener's advertised port changes; the others advertise their own port.
+
+## mTLS and certificate principals
+
+`--ssl-client-auth required` (or `requested`) with `--ssl-ca` asks clients for a certificate. On an `SSL` listener, the certificate's subject DN becomes the principal (`User:CN=alice,O=Acme`), as Kafka's default principal builder does. On `SASL_SSL` the SASL user is the principal.
+
+## ACL rules
+
+ACLs match Kafka's `StandardAuthorizer`:
+
+1. Super users (`--super-users`) are always allowed.
+2. A matching **DENY** wins over any ALLOW.
+3. A matching **ALLOW** allows. `READ`, `WRITE`, `DELETE` and `ALTER` imply `DESCRIBE`; `ALTER_CONFIGS` implies `DESCRIBE_CONFIGS`.
+4. No ACL on the resource: denied, unless `--allow-everyone-if-no-acl-found`.
+
+Resource patterns can be `literal`, `prefixed` or the `*` wildcard; hosts can be an IP or `*`. Denied partitions get `TOPIC_AUTHORIZATION_FAILED`, denied groups `GROUP_AUTHORIZATION_FAILED`; the rest of the request is still served. `kafka-acls.sh` works too (CreateAcls, DescribeAcls, DeleteAcls).
+
+<Aside type="caution">
+`--authorizer` without `--super-users` means nobody can add the first ACL (adding ACLs needs ALTER on the cluster). VayuMQ warns about this at startup.
+</Aside>
+
+## Brute-force protection
+
+- Before login, a SASL connection may only send `ApiVersions` and SASL requests, in frames of at most 512 KiB, and must finish within 30 s.
+- A failed login is answered after a 1 s delay; after 10 failures in a minute from one IP, further logins from that IP fail without being checked until the one-minute window has passed.
+- `--connections-max-reauth-ms` forces clients to re-authenticate periodically (KIP-368).
+
+## Console and MCP login
+
+Once any SASL user exists, the [web console](/guides/console/) requires a login with the same users (`POST /api/login`, or HTTP Basic for scripts and Prometheus), and a logged-in user sees only what their ACLs allow. With `--ssl-cert`, the console is served over HTTPS. The HTTP [MCP server](/guides/mcp/) also requires HTTP Basic credentials once users exist.
+
+```sh
+curl --cacert ca.pem -u admin:admin-secret https://localhost:9080/metrics
+```

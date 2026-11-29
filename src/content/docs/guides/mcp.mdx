@@ -1,0 +1,102 @@
+---
+title: MCP server
+description: Let Claude, Cursor and other AI agents list, read and (optionally) write topics through the Model Context Protocol.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+VayuMQ has a built-in [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI agent can inspect and use your topics with no extra service. It is a Kafka client under the hood, so `vayu mcp` also works against Apache Kafka or any Kafka-compatible broker.
+
+## Tools
+
+| Tool | What it does | Mode |
+|---|---|---|
+| `list_topics` | Topics with their partition counts | read |
+| `describe_topic` | Partitions, earliest/latest offsets, message count, non-default configs | read |
+| `consume` | Read records without joining a group (nothing is committed): from an offset, a timestamp, the beginning, or the last N per partition. Capped by `max_records` and `max_bytes`; long keys/values are cut | read |
+| `list_groups` | Consumer groups and their state | read |
+| `describe_group` | Members, committed offset, end offset and lag per partition | read |
+| `create_topic` | Create a topic | write |
+| `delete_topic` | Delete a topic and its records | write |
+| `produce` | Write one record (key, value, headers); returns partition and offset | write |
+
+**Safe by default:** the write tools are not even listed unless writes are enabled (`--allow-writes` / `--mcp-allow-writes`), and every read is capped so a big topic never floods the model's context.
+
+## Two transports
+
+<Tabs>
+<TabItem label="stdio (vayu mcp)">
+The agent starts `vayu mcp` as a subprocess. Works with any broker the CLI can reach (TLS and SASL flags included).
+
+```sh
+vayu mcp -b localhost:9092                 # read-only
+vayu mcp -b localhost:9092 --allow-writes  # plus create_topic, delete_topic, produce
+```
+</TabItem>
+<TabItem label="HTTP (vayu start --mcp)">
+The broker itself serves MCP over Streamable HTTP at `http://127.0.0.1:9093/mcp` (or the address you pass). Loopback addresses only; once SASL users exist, requests need HTTP Basic credentials of a VayuMQ user, and the agent then acts with that user's ACLs.
+
+```sh
+vayu start --mcp                    # http://127.0.0.1:9093/mcp, read-only
+vayu start --mcp --mcp-allow-writes
+```
+</TabItem>
+</Tabs>
+
+## Set up your agent
+
+<Tabs>
+<TabItem label="Claude Code">
+```sh
+claude mcp add vayu -- vayu mcp -b localhost:9092
+# or, with a broker started with --mcp:
+claude mcp add --transport http vayu http://127.0.0.1:9093/mcp
+```
+</TabItem>
+<TabItem label="Claude Desktop">
+`claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "vayu": { "command": "vayu", "args": ["mcp", "-b", "localhost:9092"] }
+  }
+}
+```
+Use the full path to `vayu` if it is not on the app's `PATH`.
+</TabItem>
+<TabItem label="Cursor">
+`.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
+```json
+{
+  "mcpServers": {
+    "vayu": { "command": "vayu", "args": ["mcp", "-b", "localhost:9092"] }
+  }
+}
+```
+</TabItem>
+</Tabs>
+
+Then ask things like *"Which consumer groups are lagging?"* or *"Show me the last 5 records in orders."*
+
+## Check it by hand
+
+The server speaks JSON-RPC on stdin/stdout. This session lists the tools and calls one (run against a broker on 2026-11-28):
+
+```sh
+printf '%s\n' \
+ '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}' \
+ '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+ '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+ '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_topics","arguments":{}}}' \
+ | vayu mcp -b localhost:9092
+```
+
+The answers include `"serverInfo":{"name":"vayu","version":"0.0.1"}`, the five read tools, and for `list_topics` (from that run):
+
+```json
+{"topics":[{"name":"__vayu_schedule_state","partitions":1},{"name":"events","partitions":3},{"name":"hello","partitions":3},{"name":"reminders","partitions":1},{"name":"vayu.schedule","partitions":1}],"total":5}
+```
+
+<Aside>
+The Claude Code, Claude Desktop and Cursor snippets follow each tool's standard MCP configuration format; the server itself was checked over stdio and HTTP as shown above, not inside each of those apps.
+</Aside>

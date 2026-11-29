@@ -1,0 +1,84 @@
+---
+title: Testing & proof
+description: Screenshots of real test runs backing each claim, and how to rerun every one of them.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Diagram from '../../../components/Diagram.astro';
+import Proof from '../../../components/Proof.astro';
+
+**Proof, not promises.** Every claim on this site maps to a test anyone can rerun. The screenshots below are the real output of runs on **2026-11-28** on a laptop (ASUS Vivobook X1504ZA, Intel Core i3-1215U, 6 cores / 8 threads, 15 GiB RAM, NVMe SSD, Linux 7.0) that was also running other jobs. Nothing was edited: `docs/proof/raw/` holds the captured output and `docs/proof/render.py` turns it into these images.
+
+<Diagram name="09-how-we-prove-it" alt="Testing pyramid: unit tests, fuzzing, client compatibility, crash test, Kafka Connect, benchmarks" />
+
+## Unit and integration tests
+
+57 tests: storage (segments, sparse index, retention, checkpointed recovery), idempotent producers, Kafka produce-validation rules, compaction (including a crash at every step of the segment swap), the group state machine and durable offsets, SCRAM (RFC 7677 test vector), ACL matching, TLS principal names, the scheduler (restart and crash never lose or duplicate), the MCP server and the console's safety checks. Three of them are the fuzz tests below.
+
+```sh
+cargo test --release
+```
+
+<Proof name="cargo-test" alt="Terminal: cargo test --release, 54 unit tests and 3 fuzz tests pass" caption="54 + 3 passed, 0 failed. Total 4m50s, of which most is compiling the release test build." />
+
+## Protocol fuzzing
+
+`tests/fuzz.rs` starts the real `vayu` binary and throws random, truncated, oversized-length, spliced, pipelined and mutated frames at it, seeded from 170 real requests recorded from the compatibility clients. The broker may close a connection, but it must never exit, panic, hang or leak. A second run does the same against a SASL listener, and `known_crashers` replays every input that ever broke it.
+
+```sh
+cargo test --release --test fuzz -- --nocapture
+FUZZ_SEED=123 FUZZ_CASES=100000 cargo test --release --test fuzz -- --nocapture   # longer, reproducible
+```
+
+<Proof name="fuzz" alt="Terminal: fuzz run, 20000 TCP cases and 5000 SASL cases, PASS" caption="20,000 TCP cases in 19 s and 5,000 SASL cases in 30 s: PASS. All 170 seed requests answered the same way after fuzzing." />
+
+## Client compatibility
+
+`compat/run.sh` runs five real Kafka clients in pinned Docker images against the broker: connect, create a 3-partition topic, produce 1,000 keyed records with `acks=all`, read them back exactly, consume with a group and commit, and (Kafka CLI) a 10,000-record `kafka-producer-perf-test`. The same suite passes against Apache Kafka 4.3.1 (`compat/run.sh --kafka`), which shows the tests themselves are right.
+
+```sh
+compat/run.sh                          # builds VayuMQ, runs it on :19092, runs all clients
+BOOTSTRAP=localhost:9092 compat/run.sh # against a broker you started
+compat/run.sh --kafka                  # baseline: real Apache Kafka
+```
+
+<Proof name="compat" alt="Terminal: compatibility matrix, every cell PASS" caption="26/26 cells PASS: 5 clients × 5 scenarios, plus the perf scenario." />
+
+## Crash test
+
+`tests/crash.sh` runs an idempotent `acks=all` producer (librdkafka) that writes numbered messages while the broker is killed with `kill -9` again and again. Afterwards every acknowledged message must be present exactly once, in order, at the offset its ack reported.
+
+```sh
+KILLS=5 tests/crash.sh        # default 10 kills
+```
+
+<Proof name="crash" alt="Terminal: crash test with 5 kills, PASS, 340216 acked, 0 lost, 0 duplicated" caption="340,216 messages acknowledged across 5 kill -9s: all found, 0 lost, 0 duplicated, 0 out of order." />
+
+<Aside type="note">
+`kill -9` kills the process but not the operating system, so the page cache survives. This test therefore cannot tell "fsynced before ack" from "acked from the page cache"; only a power-loss test can (planned: deterministic simulation and VM power-cut tests). VayuMQ's fsync-before-ack is visible in the code (`make_durable` in `src/data.rs`).
+</Aside>
+
+## Kafka Connect end to end
+
+Apache Kafka's own Connect worker in distributed mode, which stores its state in compacted topics, copies a file through a topic and survives a restart. Details on [compaction & Kafka Connect](/guides/compaction-connect/#kafka-connect).
+
+```sh
+BOOTSTRAP=localhost:9092 docs/proof/connect.sh
+```
+
+<Proof name="connect" alt="Terminal: Kafka Connect proof, PASS 600 lines" />
+
+## Benchmark run
+
+<Proof name="bench" alt="Terminal: vayu bench results" caption="PRELIMINARY: one run on a busy laptop. See the benchmarks page before reading anything into these numbers." />
+
+## Rerun everything
+
+```sh
+cargo build --release
+cargo test --release                       # unit + fuzz
+compat/run.sh                              # client matrix (needs Docker)
+KILLS=5 tests/crash.sh                     # crash test (needs Docker)
+BOOTSTRAP=localhost:9092 docs/proof/connect.sh   # Kafka Connect (needs Docker and a running broker)
+python3 docs/proof/render.py               # re-render the screenshots from docs/proof/raw/
+```

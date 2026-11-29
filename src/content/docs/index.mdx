@@ -1,0 +1,54 @@
+---
+title: VayuMQ
+description: Kafka-compatible streaming in one open binary. Simple. Fast. Proven.
+template: splash
+hero:
+  title: All your event data in one open binary.
+  tagline: VayuMQ is a Kafka-compatible message broker written in Rust. Your existing Kafka clients work unchanged, and one binary, vayu, is the broker, the CLI and the benchmark.
+  actions:
+    - text: Quickstart
+      link: /quickstart/
+      variant: primary
+      icon: right-arrow
+    - text: How we prove it
+      link: /internals/testing/
+      variant: secondary
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Diagram from '../../components/Diagram.astro';
+
+<div class="vy-stats">
+  <div><b>26 / 26</b><span>client compatibility cells pass</span></div>
+  <div><b>0 lost</b><span>acked messages after 5× kill -9</span></div>
+  <div><b>25,000</b><span>fuzzed frames, broker never died</span></div>
+  <div><b>30</b><span>Kafka APIs implemented</span></div>
+</div>
+
+<CardGrid>
+  <Card title="Simple" icon="rocket">
+    One binary replaces a broker, its CLI tools and a load tester. No JVM, no ZooKeeper, no tuning. Point any Kafka client at it by changing one address.
+  </Card>
+  <Card title="Fast" icon="star">
+    Rust with no GC pauses. Batches are stored byte for byte as received, requests are pipelined, and fsyncs are grouped so many produces share one.
+  </Card>
+  <Card title="Proven" icon="approve-check">
+    Every claim has a test anyone can rerun: real clients in five languages, kill -9 crash tests, protocol fuzzing. Acknowledged data is fsynced first.
+  </Card>
+  <Card title="More than Kafka" icon="puzzle">
+    Scheduled delivery with plain Kafka headers, a built-in MCP server for AI agents, a web console and Prometheus metrics, all in the same process.
+  </Card>
+</CardGrid>
+
+## The whole system on one page
+
+<Diagram name="01-system-overview" alt="VayuMQ system overview: clients, listeners, pipelined connection handler, engines and disk" />
+
+## Start here
+
+<CardGrid>
+  <LinkCard title="Quickstart" description="Run a broker, produce and consume in a minute, with vayu or any Kafka client." href="/quickstart/" />
+  <LinkCard title="Kafka compatibility" description="Every API and version VayuMQ answers, the client matrix and the known gaps." href="/guides/kafka-compatibility/" />
+  <LinkCard title="Architecture" description="Write path, read path, storage layout, groups, compaction and security, drawn from the code." href="/internals/architecture/" />
+  <LinkCard title="Testing & proof" description="Screenshots of the real test runs and how to rerun each one yourself." href="/internals/testing/" />
+</CardGrid>

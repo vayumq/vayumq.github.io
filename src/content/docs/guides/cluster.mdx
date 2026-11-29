@@ -1,0 +1,91 @@
+---
+title: Run a 3-node cluster
+description: Replicate every partition across three VayuMQ nodes so a lost node loses no acknowledged data. Same binary, two extra flags.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A VayuMQ cluster is the same `vayu` binary on every node with two extra flags. There is no
+ZooKeeper and no separate controller: the nodes elect one among themselves (Raft), and every
+partition is copied to three nodes. With the defaults, a write acknowledged with `acks=all` is on
+disk on at least two nodes, and the cluster keeps working when any one node is lost.
+
+<Aside type="caution">
+Replication is new. It is proven by the kill -9 tests below, but it has not had wide use yet.
+Scheduled topics and built-in CDC are not available in cluster mode yet. Read
+[what is not done yet](https://github.com/vayumq/vayumq/blob/main/docs/replication.md#not-done-yet-honest-list).
+</Aside>
+
+## Three nodes on three machines
+
+On each machine, with its own `--node-id` and `--advertised-host`:
+
+```sh
+# host1
+vayu start --node-id 1 --advertised-host host1 --data-dir /var/lib/vayu \
+  --peers 1@host1:9193,2@host2:9193,3@host3:9193
+
+# host2
+vayu start --node-id 2 --advertised-host host2 --data-dir /var/lib/vayu \
+  --peers 1@host1:9193,2@host2:9193,3@host3:9193
+
+# host3
+vayu start --node-id 3 --advertised-host host3 --data-dir /var/lib/vayu \
+  --peers 1@host1:9193,2@host2:9193,3@host3:9193
+```
+
+- Clients connect on 9092 as usual (`--listen`), to any node: `bootstrap.servers=host1:9092,host2:9092,host3:9092`.
+- `--peers` lists every node with its **internal** address (Raft and replication), the same list on every node.
+- Port 9193 has no authentication yet: keep it on a private network or behind a firewall.
+- Start the nodes in any order. Topics get replication factor 3 and `min.insync.replicas=2` unless you ask otherwise (`--default-replication-factor` changes the default).
+
+## Three nodes on one machine (to try it)
+
+```sh
+P=1@127.0.0.1:9193,2@127.0.0.1:9293,3@127.0.0.1:9393
+vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir /tmp/vayu1 &
+vayu start --node-id 2 --peers $P --listen 0.0.0.0:9292 --data-dir /tmp/vayu2 &
+vayu start --node-id 3 --peers $P --listen 0.0.0.0:9392 --data-dir /tmp/vayu3 &
+
+vayu topic create orders --partitions 3 -b localhost:9192
+vayu topic describe orders -b localhost:9192
+```
+
+```
+Topic: orders  TopicId: 463e6221-...  PartitionCount: 3  ReplicationFactor: 3  Configs: min.insync.replicas=2
+    Topic: orders  Partition: 0  Leader: 3  Replicas: 3,1,2  Isr: 3,1,2
+    Topic: orders  Partition: 1  Leader: 1  Replicas: 1,2,3  Isr: 1,2,3
+    Topic: orders  Partition: 2  Leader: 2  Replicas: 2,3,1  Isr: 2,3,1
+```
+
+```sh
+seq 1 1000 | vayu produce orders --acks all -b localhost:9192
+kill -9 %1     # lose node 1; within ~5 s partition 1 gets a new leader
+vayu topic describe orders -b localhost:9292
+vayu consume orders --from-beginning --timeout-ms 3000 -b localhost:9292 | wc -l    # 1000
+vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir /tmp/vayu1 &   # it catches up and rejoins the ISR
+```
+
+## What happens when a node dies
+
+1. The node stops heartbeating. After 5 s the controller fences it.
+2. Every partition it led gets a new leader from its in-sync replicas; the node leaves every ISR.
+   Clients get `NOT_LEADER_OR_FOLLOWER`, refresh metadata and carry on (standard Kafka client
+   behaviour; idempotent producers neither lose nor duplicate records).
+3. When it comes back it catches up on metadata, then on data (a log that diverged from the new
+   leader is truncated first), and rejoins the ISR.
+
+With two of three nodes down, `acks=all` writes fail (`NOT_ENOUGH_REPLICAS` or a timeout) instead
+of being acknowledged by one node. That is `min.insync.replicas=2` doing its job.
+
+## Check it yourself
+
+```sh
+tests/cluster.sh     # 3 local nodes, RF=3, acks=all, replicas byte-identical
+tests/failover.sh    # 10 x kill -9 of the leader under load: acked = found, 0 lost, 0 duplicated
+```
+
+The console (`--console`) Brokers page shows every node, which one is the controller, its
+leader and replica counts, and fenced nodes; topic pages show each partition's replicas and ISR.
+
+Design, guarantees and limits: [docs/replication.md](https://github.com/vayumq/vayumq/blob/main/docs/replication.md).

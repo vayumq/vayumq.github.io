@@ -1,0 +1,83 @@
+---
+title: Web console
+description: The built-in console for live traffic, topics, messages, groups, scheduled records and security, plus Prometheus metrics.
+---
+
+
+`vayu start --console` serves a small web UI and Prometheus `/metrics` from the broker process itself: no separate Kafka UI service, no build step (Preact + htm are embedded in the binary).
+
+```sh
+vayu start --console                     # http://127.0.0.1:9080, read-only
+vayu start --console 0.0.0.0:9080 --ssl-cert server.pem --ssl-key server-key.pem   # remote, HTTPS + login
+vayu start --console --console-allow-writes   # allow create/delete topic, produce test messages
+```
+
+## Screens
+
+- **Overview**: live messages and bytes in/out, connections, produce latency, pushed to the browser every second over Server-Sent Events.
+- **Topics**: partitions with offsets and sizes, configs, and the consumer groups reading each topic.
+- **Messages**: browse a topic by partition and offset or time; keys, values and headers, with every read capped in records and bytes.
+- **Consumer groups**: state, members, committed offsets and lag per partition.
+- **Scheduled**: pending records in `vayu.schedule` and delivery counts.
+- **Security**: users and ACLs (read-only).
+
+## Login and safety
+
+- On a loopback address with no SASL users, the console opens without login (local, trusted mode).
+- Once any SASL user exists, or when the console binds a non-loopback address, every API call needs a login with a VayuMQ user (the same users as SASL). A non-loopback address also needs `--ssl-cert`/`--ssl-key` so the console is served over HTTPS. `--console-insecure-no-auth` turns all of this off (trusted networks only).
+- A logged-in user sees and does only what the broker's ACLs allow their principal.
+- The session cookie is `HttpOnly` and `SameSite=Strict` (plus `Secure` over HTTPS). Host and Origin headers are checked against DNS rebinding and cross-site requests; writes must be JSON, which needs a CORS preflight the console never grants.
+- Read-only unless `--console-allow-writes`.
+
+Checked on 2026-11-28 against a `SASL_SSL` broker with `--authorizer` and the console on HTTPS (that run used port 9582 instead of 9080):
+
+```sh
+curl --cacert ca.pem https://localhost:9080/api/topics
+# {"error":"login required"}  (401)
+curl --cacert ca.pem -c jar -H 'Content-Type: application/json' \
+     -d '{"username":"alice","password":"alice-secret"}' https://localhost:9080/api/login
+# {"user":"alice"}
+curl --cacert ca.pem -u alice:alice-secret https://localhost:9080/metrics
+# {"error":"not authorized (ACL)"}  (403: /metrics needs DESCRIBE on the cluster)
+```
+
+## Prometheus metrics
+
+`GET /metrics` (same address as the console, same login rules; scrapers can use HTTP Basic):
+
+```yaml
+scrape_configs:
+  - job_name: vayumq
+    static_configs: [{ targets: ['127.0.0.1:9080'] }]
+```
+
+| Metric | Meaning |
+|---|---|
+| `vayu_up`, `vayu_uptime_seconds` | broker is up (with `version` label), seconds since start |
+| `vayu_messages_in_total`, `vayu_bytes_in_total` | records and bytes produced |
+| `vayu_messages_out_total`, `vayu_bytes_out_total` | records and bytes fetched |
+| `vayu_connections`, `vayu_connections_total` | open connections, connections accepted |
+| `vayu_produce_latency_seconds` | produce latency histogram (including fsync) |
+| `vayu_data_dir_bytes` | bytes on disk |
+| `vayu_topic_*` | per topic: partitions, messages, log bytes, messages/bytes in and out |
+| `vayu_schedule_pending`, `vayu_schedule_delivered_total` | scheduled records waiting and delivered |
+
+Counters are lock-free (a few relaxed atomic adds per request, not per record) and never go backwards, even when a topic is deleted.
+
+## Screenshots
+
+**Overview:** live data flow from producers through topics to consumer groups, with the numbers that matter.
+
+![Console overview: data flow, throughput, lag and durability](/screenshots/overview-desktop-dark.png)
+
+**Messages:** read any topic without joining a group; filters run on the server, with live tail and export.
+
+![Message browser with server-side filters](/screenshots/messages-desktop-dark.png)
+
+**Consumer groups:** lag per group and partition, and offset reset with a dry-run preview.
+
+![Consumer groups and lag](/screenshots/groups-desktop-dark.png)
+
+**Your existing Kafka:** `vayu console -b kafka1:9092` gives the same console for Apache Kafka and Redpanda clusters.
+
+![Standalone console connected to Apache Kafka](/screenshots/standalone-k-overview.png)

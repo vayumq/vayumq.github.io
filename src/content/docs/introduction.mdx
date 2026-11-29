@@ -1,0 +1,45 @@
+---
+title: Introduction
+description: What VayuMQ is, why it exists, and what state it is in today.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+**VayuMQ** is a native, open-source, Kafka-compatible message broker written in Rust. It speaks the Kafka wire protocol, so existing Kafka applications in any language work by changing one address. It is not a wrapper, fork or mirror of Kafka: the server, storage, consumer groups, security and everything else are VayuMQ's own code. The Kafka protocol codec (`crates/vayumq-protocol`, VayuMQ's maintained copy of kafka-protocol-rs) is used only to encode and decode the wire format.
+
+> **All your event data in one open binary.** Kafka-compatible streaming, scheduled messages and (on the roadmap) database change capture and schemas, safe by default.
+
+## Simple. Fast. Proven.
+
+- **Simple.** One binary, `vayu`, is the broker, the command-line client and the benchmark. No JVM. Defaults are safe, so there is nothing to tune before you start.
+- **Fast.** No garbage-collection pauses. Record batches are stored exactly as the client sent them, requests on a connection are pipelined, and fsyncs are grouped so many produces share one.
+- **Proven.** Every claim is backed by a test anyone can rerun: a five-client compatibility matrix, kill -9 crash tests and protocol fuzzing. See [Testing & proof](/internals/testing/).
+
+## Why another broker?
+
+Teams usually run several systems for event data: Kafka for streams, a separate service for delayed jobs (retries, reminders, timeouts), Kafka Connect for moving data in and out, a schema registry. Each one has to be installed, secured, monitored and upgraded. On top of that, the default settings of popular brokers acknowledge writes before they are on stable storage.
+
+VayuMQ starts from the other end:
+
+| You need | With VayuMQ |
+|---|---|
+| Kafka-compatible streaming | Any Kafka client, unchanged ([compatibility](/guides/kafka-compatibility/)) |
+| Delayed delivery (retries, reminders) | Built in: produce to `vayu.schedule` with two headers ([scheduled topics](/guides/scheduled-topics/)) |
+| Kafka Connect | Works, including the compacted topics Connect keeps its state in ([compaction](/guides/compaction-connect/)) |
+| Let AI agents read your topics | Built-in MCP server ([MCP](/guides/mcp/)) |
+| A UI and metrics | Built-in web console and Prometheus `/metrics` ([console](/guides/console/)) |
+| Durability | Every produce is fsynced before it is acknowledged, whatever `acks` says |
+
+## Current status
+
+<Aside type="caution" title="Early release">
+Every acknowledged write is fsynced to disk and survives `kill -9`. Replication across 3+ nodes is new: proven by kill -9 failover tests, not yet by network-partition or Jepsen-style testing. Transactions are not supported yet. See the [roadmap](/project/roadmap/) and the [known gaps](/guides/kafka-compatibility/#known-gaps).
+</Aside>
+
+What works today: produce and fetch with idempotent producers, consumer groups with durable offsets, admin APIs, retention, log compaction, TLS, SASL (PLAIN, SCRAM-SHA-256/512), ACLs, scheduled topics, built-in Postgres CDC, 3-node replication with automatic failover, the MCP server, the web console and Prometheus metrics.
+
+## Next steps
+
+- [Quickstart](/quickstart/): run a broker and send your first records.
+- [Concepts](/concepts/): topics, partitions, offsets and groups in plain language.
+- [Architecture](/internals/architecture/): how a write becomes durable, drawn from the code.

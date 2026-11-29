@@ -1,0 +1,70 @@
+---
+title: Compaction & Kafka Connect
+description: Compacted topics keep the latest value per key; Kafka Connect runs on VayuMQ unchanged.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Diagram from '../../../components/Diagram.astro';
+import Proof from '../../../components/Proof.astro';
+
+## Compacted topics
+
+A topic with `cleanup.policy=compact` keeps at least the latest record for each key. Use it for "current state" streams: user profiles, Connect offsets, configuration.
+
+```sh
+kafka-topics.sh --bootstrap-server localhost:9092 --create --topic user-profiles \
+  --partitions 1 --config cleanup.policy=compact --config segment.bytes=1048576
+```
+
+How cleaning behaves (the same knobs as Kafka, see [topic configs](/reference/configuration/#topic-configs)):
+
+- Only **closed segments** are cleaned, never the active one. A segment closes at `segment.bytes` or `segment.ms`.
+- A partition is cleaned when its dirty (not yet cleaned) part is at least `min.cleanable.dirty.ratio` of the log, or when a record is older than `max.compaction.lag.ms`. Records newer than `min.compaction.lag.ms` are never cleaned.
+- The background cleaner checks every compacted partition; when there was nothing to do it waits 15 s.
+- **Tombstones** (null value) delete a key; the tombstone itself is removed `delete.retention.ms` after it was cleaned.
+- **Offsets never change.** Cleaned batches keep their first and last offsets, so a consumer sees gaps, not renumbering. Idempotent-producer state survives cleaning.
+- `compact,delete` adds time/size retention on top.
+
+Example from a test run: 9,894 updates of 10 keys (about 0.7 MB) produced with `vayu produce --parse-key`; once the first segment had closed, the cleaner logged
+
+```text
+user-profiles-0: cleaned 1 segments into 1: 723561 -> 1161 bytes
+```
+
+### Crash-safe by construction
+
+Cleaning writes new files next to the old ones and swaps them in with renames, using Kafka's `.cleaned` → `.swap` protocol. A crash at any instant leaves either the old segments or the new one, never a mix:
+
+<Diagram name="07-compaction-swap" alt="Compaction steps: pick, map keys, write .cleaned, rename to .swap (commit point), delete and rename; recovery rules" />
+
+The unit test `data::compact::tests::crash_during_swap_recovers` stops the swap at each step and checks recovery.
+
+## Kafka Connect
+
+Kafka Connect in distributed mode keeps its configs, offsets and status in three compacted topics, so it needs compaction, consumer groups and the admin APIs. It runs on VayuMQ with Apache Kafka's own worker, unchanged:
+
+```properties
+# worker.properties (excerpt)
+bootstrap.servers=localhost:9092
+group.id=my-connect
+key.converter=org.apache.kafka.connect.storage.StringConverter
+value.converter=org.apache.kafka.connect.storage.StringConverter
+config.storage.topic=connect-configs
+offset.storage.topic=connect-offsets
+status.storage.topic=connect-status
+config.storage.replication.factor=1
+offset.storage.replication.factor=1
+status.storage.replication.factor=1
+```
+
+<Aside>
+Set the three `*.replication.factor` settings to 1: VayuMQ is a single node. In the `apache/kafka` image the FileStream connectors are not on the plugin path by default; add `plugin.path=/opt/kafka/libs/connect-file-4.3.1.jar` to use them.
+</Aside>
+
+`docs/proof/connect.sh` proves it end to end: it starts a Connect worker (`apache/kafka:4.3.1`, distributed mode) against VayuMQ, copies 500 lines file → topic → file with the FileStream source and sink connectors, checks that the worker created its three topics with `cleanup.policy=compact`, restarts the worker, appends 100 more lines and checks that exactly 600 lines come out, none duplicated:
+
+```sh
+BOOTSTRAP=localhost:9092 docs/proof/connect.sh
+```
+
+<Proof name="connect" alt="Terminal: Kafka Connect proof run, PASS 600 lines" />

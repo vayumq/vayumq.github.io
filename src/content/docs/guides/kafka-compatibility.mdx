@@ -1,0 +1,78 @@
+---
+title: Kafka compatibility
+description: The Kafka APIs and versions VayuMQ answers, which clients are tested, and what is not supported yet.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+VayuMQ targets **Kafka 4.x clients** (the KRaft era). It only advertises an API version once its handler is real and tested, because clients trust the `ApiVersions` answer: anything not listed below is refused, and well-behaved clients fall back or report a clear error.
+
+## Supported APIs
+
+This table is the union of the three `SUPPORTED` tables in the code (`src/server.rs`, `src/group.rs`, `src/admin.rs`): **30 APIs**.
+
+| API | Versions | Handled in |
+|---|---|---|
+| ApiVersions | 0–4 | `server.rs` |
+| Metadata | 0–12 | `server.rs` |
+| CreateTopics | 2–7 | `server.rs` |
+| Produce | 3–11 | `server.rs`, `data.rs` |
+| Fetch | 4–12 | `server.rs`, `data.rs` |
+| ListOffsets | 1–8 | `server.rs`, `data.rs` |
+| InitProducerId | 0–5 | `server.rs`, `data.rs` |
+| SaslHandshake | 1 | `server.rs`, `auth/` |
+| SaslAuthenticate | 0–2 | `server.rs`, `auth/` |
+| CreateAcls | 1–3 | `auth/` |
+| DescribeAcls | 1–3 | `auth/` |
+| DeleteAcls | 1–3 | `auth/` |
+| DescribeUserScramCredentials | 0 | `auth/` |
+| AlterUserScramCredentials | 0 | `auth/` |
+| DescribeClientQuotas | 0–1 | `server.rs` (answers "no quotas") |
+| FindCoordinator | 0–6 | `group.rs` |
+| JoinGroup | 0–9 | `group.rs` |
+| SyncGroup | 0–5 | `group.rs` |
+| Heartbeat | 0–4 | `group.rs` |
+| LeaveGroup | 0–5 | `group.rs` |
+| OffsetCommit | 2–9 | `group.rs` |
+| OffsetFetch | 1–9 | `group.rs` |
+| ListGroups | 0–5 | `group.rs` |
+| DescribeGroups | 0–6 | `group.rs` |
+| DeleteGroups | 0–2 | `group.rs` |
+| DescribeConfigs | 1–4 | `admin.rs` |
+| IncrementalAlterConfigs | 0–1 | `admin.rs` |
+| DeleteTopics | 1–6 | `admin.rs` |
+| CreatePartitions | 0–3 | `admin.rs` |
+| DescribeCluster | 0–2 | `admin.rs` |
+
+Produce validation follows Kafka 4.x's `LogValidator` checks in Kafka's order and with Kafka's error codes (`src/data/validate.rs`): one v2 record batch per partition, CRC, timestamps against `message.timestamp.*`, `max.message.bytes`, keys required on compacted topics, and so on.
+
+## Client matrix
+
+`compat/run.sh` runs the same scenarios with five real clients in pinned Docker images, against VayuMQ and against Apache Kafka 4.3.1 as a baseline (the baseline must pass everything, which shows the tests are right).
+
+| Client | Version | a-connect | b-create | c-produce | d-consume | e-group | f-perf |
+|---|---|---|---|---|---|---|---|
+| Kafka CLI tools (`java-cli`) | apache/kafka 4.3.1 | PASS | PASS | PASS | PASS | PASS | PASS |
+| Java `kafka-clients` | 4.3.1 | PASS | PASS | PASS | PASS | PASS | – |
+| Python `confluent-kafka` (librdkafka) | 2.16.2 | PASS | PASS | PASS | PASS | PASS | – |
+| Go `franz-go` | 1.22.3 | PASS | PASS | PASS | PASS | PASS | – |
+| Node.js `kafkajs` | 2.2.4 | PASS | PASS | PASS | PASS | PASS | – |
+
+Last run: 2026-11-28, **26/26 cells pass**. The screenshot and the scenario list are on [Testing & proof](/internals/testing/#client-compatibility).
+
+Also verified by hand while writing these docs: `kafka-topics.sh --create --config ...`, `kafka-configs.sh --describe`, `kafka-consumer-groups.sh --describe`, console producer/consumer over `SASL_SSL` with SCRAM-SHA-512, and a Kafka Connect worker in distributed mode.
+
+## Known gaps
+
+<Aside type="caution">
+These are not supported today. A client that needs them gets an error, never silent misbehaviour.
+</Aside>
+
+- **Transactions / exactly-once semantics.** Transactional batches and `transactional.id` are rejected (`INVALID_REQUEST`); the transaction APIs (`AddPartitionsToTxn`, `EndTxn`, ...) are not advertised. Idempotent producers do work. Planned for v2.
+- **Replication.** Single node only; replication factor is always 1. Raft replication is planned for v1.
+- **KIP-848 consumer protocol** (`ConsumerGroupHeartbeat`) and share groups: use the classic protocol (the default in current clients).
+- **Fetch sessions (KIP-227):** not implemented; clients send full fetch requests, which works but costs more bytes per request.
+- **Quotas:** `DescribeClientQuotas` answers that there are none; quotas are not enforced.
+- **Old clients:** Produce below v3, Fetch below v4 and message formats older than v2 (pre-0.11 clients) are not supported.
+- **Older SASL handshake:** `SaslHandshake` v0 (raw tokens, pre-KIP-152) is not supported.
+- **Topic configs:** only the 13 configs in the [configuration reference](/reference/configuration/#topic-configs) are accepted; any other is rejected with `INVALID_CONFIG`.

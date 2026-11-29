@@ -1,0 +1,11 @@
+---
+// A docs/diagrams PNG in its light and dark variants; the page theme picks one.
+interface Props { name: string; alt: string; caption?: string }
+const { name, alt, caption } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<figure class="vy-figure">
+  <a href={`${base}/diagrams/${name}.png`} class="vy-light"><img src={`${base}/diagrams/${name}.png`} alt={alt} width="1200" loading="lazy" /></a>
+  <a href={`${base}/diagrams/${name}-dark.png`} class="vy-dark"><img src={`${base}/diagrams/${name}-dark.png`} alt={alt} width="1200" loading="lazy" /></a>
+  <figcaption>{caption ? `${caption} · ` : ''}Click the diagram to open it full size.</figcaption>
+</figure>

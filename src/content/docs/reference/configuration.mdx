@@ -1,0 +1,121 @@
+---
+title: Configuration reference
+description: Every vayu start flag and environment variable, client connection settings, and the topic configs VayuMQ honours.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Every flag can also be set with the environment variable next to it; a flag on the command line wins. Taken from `src/main.rs` and `vayu start --help` (v0.0.1).
+
+## Broker: `vayu start`
+
+### Network and storage
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--listen` | `VAYUMQ_LISTEN` | `0.0.0.0:9092` | Kafka listeners, comma-separated `[PROTOCOL://]host:port`. `PROTOCOL` is `PLAINTEXT` (default), `SSL`, `SASL_PLAINTEXT` or `SASL_SSL`, like Kafka's `listeners`. An empty host (`SASL_SSL://:9093`) means all interfaces. |
+| `--data-dir` | `VAYUMQ_DATA_DIR` | `./data` | Where topics, offsets, users and ACLs are stored. |
+| `--advertised-host` | `VAYUMQ_ADVERTISED_HOST` | `localhost` | Host name clients are told to connect to. |
+| `--advertised-port` | `VAYUMQ_ADVERTISED_PORT` | the listen port | Port clients are told to connect to. Set it when a container maps the port (`-p 9393:9092` needs `9393`). With several listeners it applies to the first; the others advertise their own port. |
+| `--default-partitions` | `VAYUMQ_DEFAULT_PARTITIONS` | `1` | Partitions for auto-created topics and for CreateTopics without a count. |
+
+### TLS
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--ssl-cert` | `VAYUMQ_SSL_CERT` | | Certificate chain (PEM) for `SSL` / `SASL_SSL` listeners and an HTTPS console. Needs `--ssl-key`. |
+| `--ssl-key` | `VAYUMQ_SSL_KEY` | | Private key (PEM: PKCS#8, PKCS#1 or SEC1). |
+| `--ssl-ca` | `VAYUMQ_SSL_CA` | | CA (PEM) that signs client certificates, for `--ssl-client-auth`. |
+| `--ssl-client-auth` | `VAYUMQ_SSL_CLIENT_AUTH` | `none` | `none`, `requested` or `required` (Kafka `ssl.client.auth`). On `SSL` listeners the certificate's subject DN becomes the principal, e.g. `User:CN=alice,O=Acme`. |
+
+### SASL and ACLs
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--sasl-enabled-mechanisms` | `VAYUMQ_SASL_ENABLED_MECHANISMS` | `SCRAM-SHA-256,SCRAM-SHA-512` | Mechanisms offered on SASL listeners: any of `SCRAM-SHA-256`, `SCRAM-SHA-512`, `PLAIN`. PLAIN sends the password itself: use it with `SASL_SSL`. |
+| `--authorizer` | `VAYUMQ_AUTHORIZER` | off | Enforce ACLs (Kafka `StandardAuthorizer`). |
+| `--super-users` | `VAYUMQ_SUPER_USERS` | | Principals that bypass ACLs, semicolon-separated, e.g. `User:admin`. |
+| `--allow-everyone-if-no-acl-found` | `VAYUMQ_ALLOW_EVERYONE_IF_NO_ACL_FOUND` | off | Allow an action on a resource that has no ACLs at all. |
+| `--connections-max-reauth-ms` | `VAYUMQ_CONNECTIONS_MAX_REAUTH_MS` | `0` | SASL session lifetime; clients must re-authenticate before it ends (KIP-368). `0` = never. |
+
+### Built-in services
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--console [ADDR]` | | off; `127.0.0.1:9080` if given without ADDR | Web console and Prometheus `/metrics`. Needs a login once SASL users exist; a non-loopback ADDR needs that login plus `--ssl-cert` (HTTPS), or `--console-insecure-no-auth`. |
+| `--console-allow-writes` | | off | Let the console create/delete topics and produce test messages. |
+| `--console-insecure-no-auth` | | off | Serve the console without login or TLS, on any address (trusted networks only). |
+| `--mcp [ADDR]` | | off; `127.0.0.1:9093` if given without ADDR | MCP server (Streamable HTTP) at `http://ADDR/mcp`. Loopback addresses only. |
+| `--mcp-allow-writes` | | off | Enable the MCP write tools (`create_topic`, `delete_topic`, `produce`). |
+
+### Logging and banner
+
+| Env | What it does |
+|---|---|
+| `RUST_LOG` | Log filter, default `info` (e.g. `RUST_LOG=debug`, `RUST_LOG=vayu::data=debug`). |
+| `NO_COLOR` | Plain startup banner without colours or animation. |
+| `VAYU_NO_ANIMATION` | Static banner (no animation). |
+
+### Fixed limits
+
+Not configurable today; listed so nothing surprises you.
+
+| Limit | Value | Where |
+|---|---|---|
+| Max request size | 100 MiB | `src/server.rs` `MAX_FRAME` |
+| Before SASL login | 512 KiB frames, 30 s to authenticate | `src/server.rs` |
+| TLS handshake timeout | 10 s | `src/server.rs` |
+| Requests in flight per connection | 64 | `src/server.rs` `MAX_IN_FLIGHT` |
+| Sparse index interval | every 4 KiB of log | `src/data.rs` `INDEX_INTERVAL` |
+| Retention + checkpoint interval | 10 s | `src/data.rs` `MAINTENANCE_EVERY` |
+| Compaction pass interval when idle | 15 s; 128 MiB key map | `src/data/compact.rs` |
+| Failed logins | 1 s delay; brake after 10 failures per IP per minute | `src/auth/mod.rs` |
+
+## Client commands
+
+Every client command (`topic`, `produce`, `consume`, `mcp`, `bench`, `user`, `acl`) takes these:
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `-b`, `--bootstrap` (alias `--bootstrap-server`) | `VAYU_BOOTSTRAP` | `localhost:9092` | Broker to connect to. |
+| `--tls` | `VAYU_TLS` | off | Connect with TLS (`SSL` or `SASL_SSL`). Needs `--ca`. |
+| `--ca <PEM>` | `VAYU_CA` | | CA certificate to verify the broker with; implies `--tls`. |
+| `--cert <PEM>` / `--key <PEM>` | `VAYU_CERT` / `VAYU_KEY` | | Client certificate and key, for brokers that require mTLS. |
+| `--sasl-mechanism` | `VAYU_SASL_MECHANISM` | | `SCRAM-SHA-512`, `SCRAM-SHA-256` or `PLAIN`. Needs `--username`. |
+| `--username` | `VAYU_USERNAME` | | SASL user name. |
+| `--password` | `VAYU_PASSWORD` | | SASL password. Prefer the environment variable: flags show up in `ps`. |
+
+## Topic configs
+
+VayuMQ honours these topic configs, with Kafka's defaults (`TOPIC_CONFIGS` in `src/data.rs`). Set them at creation (`kafka-topics.sh --config`, CreateTopics) or later (`kafka-configs.sh --alter`, IncrementalAlterConfigs). Anything else is rejected with `INVALID_CONFIG`.
+
+| Config | Default | Accepted values |
+|---|---|---|
+| `cleanup.policy` | `delete` | `delete`, `compact`, `compact,delete` (empty = keep forever) |
+| `retention.ms` | `604800000` (7 days) | ≥ −1; `-1` = no time limit |
+| `retention.bytes` | `-1` (no limit) | any number; per partition |
+| `segment.bytes` | `1073741824` (1 GiB) | 1 MiB to 2³¹−1 |
+| `segment.ms` | `604800000` (7 days) | ≥ 1 |
+| `max.message.bytes` | `1048588` | 0 to 2³¹−1; largest record batch accepted |
+| `message.timestamp.type` | `CreateTime` | `CreateTime` or `LogAppendTime` |
+| `message.timestamp.before.max.ms` | `9223372036854775807` | ≥ 0; how far in the past a timestamp may be |
+| `message.timestamp.after.max.ms` | `3600000` (1 hour) | ≥ 0; how far in the future a timestamp may be |
+| `delete.retention.ms` | `86400000` (1 day) | ≥ 0; how long tombstones stay in a compacted topic |
+| `min.cleanable.dirty.ratio` | `0.5` | 0 to 1 |
+| `min.compaction.lag.ms` | `0` | ≥ 0 |
+| `max.compaction.lag.ms` | `9223372036854775807` | ≥ 1, and ≥ `min.compaction.lag.ms` |
+
+```sh
+kafka-topics.sh --bootstrap-server localhost:9092 --create --topic events --partitions 3 --config retention.ms=86400000
+kafka-configs.sh --bootstrap-server localhost:9092 --describe --entity-type topics --entity-name events
+```
+
+```text
+Created topic events.
+Dynamic configs for topic events are:
+  retention.ms=86400000 sensitive=false synonyms={}
+```
+
+<Aside>
+`vayu.schedule` always keeps `retention.ms=-1` and `retention.bytes=-1`: the scheduler resets them at startup, because retention would delete records that are still waiting to be delivered.
+</Aside>

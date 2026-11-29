@@ -1,0 +1,210 @@
+---
+title: Quickstart
+description: Run a VayuMQ broker, then produce and consume with vayu and with any Kafka client.
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Steps>
+
+1. **Get `vayu`.** There are no prebuilt release binaries yet, so build it from a source checkout. You need a Rust toolchain ([rustup.rs](https://rustup.rs)).
+
+    <Tabs syncKey="install">
+    <TabItem label="Install script">
+    ```sh
+    curl -fsSL https://raw.githubusercontent.com/vayumq/vayumq/main/install.sh | sh
+    vayu version
+    ```
+    Downloads the prebuilt binary for Linux or macOS (x86_64 or ARM) from the latest release, checks its SHA-256 and installs it to `~/.local/bin`. Set `PREFIX=/usr/local` to install elsewhere, or `VAYU_VERSION=v0.1.0` for a specific release.
+    </TabItem>
+    <TabItem label="Docker">
+    ```sh
+    docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data ghcr.io/vayumq/vayumq
+    ```
+    The image is distroless (glibc only, uid 65532, no shell) and stores data in the `/data` volume. To build it yourself: `docker build -t vayumq .` in a checkout.
+    </TabItem>
+    <TabItem label="From source">
+    ```sh
+    git clone https://github.com/vayumq/vayumq && cd vayumq
+    ./install.sh          # cargo install into ~/.cargo/bin/vayu (needs Rust)
+    ```
+    </TabItem>
+    </Tabs>
+
+2. **Start the broker.** It listens on `0.0.0.0:9092` and keeps its data in `./data`.
+
+    ```sh
+    vayu start
+    ```
+
+    ```text
+       VayuMQ 0.0.1 · Kafka-compatible streaming · Simple. Fast. Proven.
+
+       Kafka API   0.0.0.0:9092
+       Data dir    ./data
+       License     AGPL-3.0
+    ```
+
+    Use `--listen` and `--data-dir` (or `VAYUMQ_LISTEN`, `VAYUMQ_DATA_DIR`) to change them. Every flag is in the [configuration reference](/reference/configuration/).
+
+3. **Create a topic, produce, consume.** In another terminal:
+
+    ```sh
+    vayu topic create hello --partitions 3
+    printf 'one\ntwo\nthree\n' | vayu produce hello
+    vayu consume hello --from-beginning --max-messages 3 --print-offset
+    ```
+
+    ```text
+    Created topic hello.
+    0	0	one
+    0	1	two
+    0	2	three
+    Processed a total of 3 messages
+    ```
+
+    `--print-offset` prints the partition and offset before each record. Keyed records go to the partition Kafka's own partitioner would pick (murmur2):
+
+    ```sh
+    printf 'user-1:signed up\nuser-2:paid\n' | vayu produce orders --parse-key --key-separator ':'
+    vayu consume orders --from-beginning --print-key --timeout-ms 2000
+    ```
+
+4. **Use any Kafka client.** Nothing VayuMQ-specific: point the client at the broker.
+
+    <Tabs syncKey="lang">
+    <TabItem label="Java">
+    ```java
+    import java.time.Duration;
+    import java.util.*;
+    import org.apache.kafka.clients.consumer.*;
+    import org.apache.kafka.clients.producer.*;
+
+    public class Hello {
+        public static void main(String[] args) throws Exception {
+            Properties p = new Properties();
+            p.put("bootstrap.servers", "localhost:9092");
+            p.put("key.serializer", "org.apache.kafka.common.serialization.StringSerializer");
+            p.put("value.serializer", "org.apache.kafka.common.serialization.StringSerializer");
+            try (var producer = new KafkaProducer<String, String>(p)) {
+                producer.send(new ProducerRecord<>("hello", "user-1", "hello from Java")).get();
+            }
+
+            Properties c = new Properties();
+            c.put("bootstrap.servers", "localhost:9092");
+            c.put("group.id", "demo-java");
+            c.put("auto.offset.reset", "earliest");
+            c.put("key.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
+            c.put("value.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
+            try (var consumer = new KafkaConsumer<String, String>(c)) {
+                consumer.subscribe(List.of("hello"));
+                for (var r : consumer.poll(Duration.ofSeconds(10))) {
+                    System.out.println(r.key() + " " + r.value());
+                }
+            }
+        }
+    }
+    ```
+    </TabItem>
+    <TabItem label="Python">
+    ```python
+    # pip install confluent-kafka
+    from confluent_kafka import Producer, Consumer
+
+    conf = {"bootstrap.servers": "localhost:9092"}
+
+    p = Producer(conf)
+    p.produce("hello", key="user-1", value="hello from Python")
+    p.flush()
+
+    c = Consumer({**conf, "group.id": "demo", "auto.offset.reset": "earliest"})
+    c.subscribe(["hello"])
+    msg = c.poll(10.0)
+    print(msg.key(), msg.value())
+    c.close()
+    ```
+    </TabItem>
+    <TabItem label="Go">
+    ```go
+    // go get github.com/twmb/franz-go
+    package main
+
+    import (
+    	"context"
+    	"fmt"
+
+    	"github.com/twmb/franz-go/pkg/kgo"
+    )
+
+    func main() {
+    	ctx := context.Background()
+    	cl, err := kgo.NewClient(
+    		kgo.SeedBrokers("localhost:9092"),
+    		kgo.ConsumerGroup("demo-go"),
+    		kgo.ConsumeTopics("hello"),
+    		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+    	)
+    	if err != nil {
+    		panic(err)
+    	}
+    	defer cl.Close()
+
+    	rec := &kgo.Record{Topic: "hello", Key: []byte("user-1"), Value: []byte("hello from Go")}
+    	if err := cl.ProduceSync(ctx, rec).FirstErr(); err != nil {
+    		panic(err)
+    	}
+
+    	fetches := cl.PollFetches(ctx)
+    	fetches.EachRecord(func(r *kgo.Record) {
+    		fmt.Printf("%s %s\n", r.Key, r.Value)
+    	})
+    }
+    ```
+    </TabItem>
+    <TabItem label="Node.js">
+    ```js
+    // npm install kafkajs
+    const { Kafka } = require('kafkajs')
+
+    const kafka = new Kafka({ clientId: 'demo', brokers: ['localhost:9092'] })
+
+    async function main() {
+      const producer = kafka.producer()
+      await producer.connect()
+      await producer.send({ topic: 'hello', messages: [{ key: 'user-1', value: 'hello from Node' }] })
+      await producer.disconnect()
+
+      const consumer = kafka.consumer({ groupId: 'demo-node' })
+      await consumer.connect()
+      await consumer.subscribe({ topics: ['hello'], fromBeginning: true })
+      await consumer.run({
+        eachMessage: async ({ message }) => console.log(message.key?.toString(), message.value.toString()),
+      })
+    }
+    main()
+    ```
+    </TabItem>
+    <TabItem label="Kafka CLI">
+    ```sh
+    printf 'from kafka 1\nfrom kafka 2\n' | kafka-console-producer.sh --bootstrap-server localhost:9092 --topic hello
+    kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic hello --from-beginning --group docs-demo
+    kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group docs-demo
+    ```
+    </TabItem>
+    </Tabs>
+
+    These snippets were run against a VayuMQ broker with confluent-kafka 2.16.2, kafka-clients 4.3.1, franz-go 1.22.3 and kafkajs 2.2.4 (the [compatibility suite](/guides/kafka-compatibility/) versions).
+
+5. **Look around (optional).** Start the broker with the web console and open [http://127.0.0.1:9080](http://127.0.0.1:9080):
+
+    ```sh
+    vayu start --console
+    ```
+
+</Steps>
+
+## What next
+
+- Schedule a record for later: `echo hi | vayu produce reminders --deliver-after 30s` ([scheduled topics](/guides/scheduled-topics/)).
+- Turn on TLS, SCRAM and ACLs: [security](/guides/security/).
+- Let Claude or Cursor use your topics: [MCP server](/guides/mcp/).

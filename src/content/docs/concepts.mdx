@@ -1,0 +1,58 @@
+---
+title: Concepts
+description: Topics, partitions, offsets, consumer groups, retention and compaction in plain language.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+VayuMQ uses Kafka's model exactly, so everything you know about Kafka carries over. If you are new to it, this page is the short version.
+
+## Records
+
+A **record** (or message) is a small piece of data: an optional **key**, a **value**, optional **headers** (name/value pairs) and a **timestamp**. Producers send records in **batches**; VayuMQ stores each batch byte for byte as the client sent it.
+
+## Topics
+
+A **topic** is a named stream of records, like `orders` or `payments`. Producers append to the end; consumers read from any point. Reading does not remove anything: many applications can read the same topic independently.
+
+Topics are created with `vayu topic create`, any Kafka admin tool, or automatically on first use (with `--default-partitions` partitions, 1 unless you change it).
+
+## Partitions
+
+A topic is split into **partitions** so work can be spread out. Each partition is an ordered, append-only log stored in its own directory (`orders-0/`, `orders-1/`, ...).
+
+- **Order is guaranteed within a partition**, not across partitions.
+- Records with the **same key go to the same partition** (Kafka's murmur2 hash), so all events for `user-42` stay in order.
+- More partitions means more consumers can read in parallel. You can add partitions later, never remove them.
+
+## Offsets
+
+Every record in a partition has an **offset**: its position, starting at 0 and growing by one per record. A consumer's progress is just "the next offset I want" per partition. Offsets never change, not even after compaction, which only leaves gaps.
+
+The **high watermark** is the offset up to which data is durable (fsynced). Consumers never see records beyond it, so nothing a consumer has read can disappear after a crash.
+
+## Producers and acknowledgements
+
+A producer sends batches and waits for an acknowledgement. In VayuMQ every produce is **fsynced before it is acknowledged**, whatever `acks` the client asks for (`acks=0` simply means no reply is sent). **Idempotent producers** (the default in the Java client and franz-go) attach a producer id and sequence numbers, so a retried batch is recognised and answered with its original offset instead of being written twice.
+
+## Consumer groups
+
+Consumers that share a **group id** split a topic's partitions between them: each partition is read by exactly one member of the group. When members join or leave, the group **rebalances** and partitions are reassigned. Members **commit** the offsets they have processed; a restarted consumer continues from its last commit.
+
+VayuMQ implements Kafka's classic group protocol (JoinGroup, SyncGroup, Heartbeat, OffsetCommit, ...). Committed offsets are written to an fsynced log on disk. See the [consumer group diagram](/internals/architecture/#consumer-groups).
+
+## Retention
+
+Topics do not grow forever. With the default `cleanup.policy=delete`, whole old **segments** (the files a partition log is split into) are deleted once they are older than `retention.ms` (7 days by default) or the partition is bigger than `retention.bytes` (unlimited by default). Set `retention.ms=-1` to keep data forever.
+
+## Compaction
+
+With `cleanup.policy=compact`, VayuMQ keeps at least the **latest record for every key** and removes older ones in the background. A compacted topic works like a table: replaying it gives you the current value of each key. A record with a null value (a **tombstone**) deletes its key, after `delete.retention.ms`. Kafka Connect and many frameworks keep their state in compacted topics. See [compaction & Kafka Connect](/guides/compaction-connect/).
+
+<Aside type="tip">
+`compact,delete` does both: keep the latest value per key, and also drop anything older than the retention limits.
+</Aside>
+
+## Scheduled records (VayuMQ only)
+
+Produce a record to the `vayu.schedule` topic with a `vayu-target` header and a `vayu-deliver-at` or `vayu-deliver-after` header, and VayuMQ appends it to the target topic at that time, exactly once. Any Kafka client can do this. See [scheduled topics](/guides/scheduled-topics/).

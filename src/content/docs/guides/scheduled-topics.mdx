@@ -1,0 +1,89 @@
+---
+title: Scheduled topics
+description: Deliver a record to a topic at a chosen time, exactly once, from any Kafka client.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import Diagram from '../../../components/Diagram.astro';
+
+A scheduled record is delivered to its target topic at a chosen time: payment retries, reminders, order timeouts, "run the agent again in an hour". Kafka has no built-in way to do this; VayuMQ does, with no new SDK.
+
+## How to schedule a record
+
+Produce the record to the topic **`vayu.schedule`** with two headers:
+
+| Header | Value |
+|---|---|
+| `vayu-target` | the topic to deliver to (must already exist) |
+| `vayu-deliver-at` | when: epoch milliseconds, or ISO-8601 like `2026-01-31T09:30:00Z` or with an offset (`+05:30`) |
+| *or* `vayu-deliver-after` | milliseconds after the record's own timestamp (the producer's clock) |
+
+Set exactly one of `vayu-deliver-at` and `vayu-deliver-after`. At the due time the record is appended to the target with its key, value and other headers; the three `vayu-*` headers are removed and the timestamp is the delivery time. A keyed record goes to the same partition as the key's normal records (murmur2, like Kafka's default partitioner).
+
+<Tabs syncKey="lang">
+<TabItem label="vayu">
+```sh
+vayu topic create payments --partitions 3
+echo "payment retry" | vayu produce payments --deliver-after 5s
+echo "remind me" | vayu produce reminders --deliver-at 2026-11-28T10:35:00Z
+```
+`--deliver-after` takes `1500ms`, `30s`, `5m`, `2h` or `1d`. `vayu produce` creates the target topic if it is missing.
+</TabItem>
+<TabItem label="Python">
+```python
+from confluent_kafka import Producer
+
+def report(err, msg):
+    print("error:" if err else "scheduled:", err or f"vayu.schedule offset {msg.offset()}")
+
+p = Producer({"bootstrap.servers": "localhost:9092"})
+p.produce(
+    "vayu.schedule",
+    key="order-42",
+    value="payment retry",
+    headers={"vayu-target": "payments", "vayu-deliver-after": "5000"},  # ms
+    on_delivery=report,
+)
+p.flush()
+```
+</TabItem>
+<TabItem label="Java">
+```java
+var record = new ProducerRecord<String, String>("vayu.schedule", "order-42", "payment retry");
+record.headers().add("vayu-target", "payments".getBytes(StandardCharsets.UTF_8));
+record.headers().add("vayu-deliver-after", "5000".getBytes(StandardCharsets.UTF_8));
+producer.send(record).get();
+```
+</TabItem>
+</Tabs>
+
+Then read the target as usual:
+
+```sh
+vayu consume payments --from-beginning --print-key --max-messages 1
+```
+
+```text
+order-42	payment retry
+Processed a total of 1 messages
+```
+
+(The `vayu` and Python examples were run against a broker on 2026-11-28; the record appeared in `payments` 5 s after it was produced. The Java fragment uses the standard `kafka-clients` header API and was not run on its own.)
+
+<Aside type="caution" title="Create the target first">
+A record for a topic that does not exist, or with missing or malformed headers, is rejected at produce time with `INVALID_RECORD`, and the error message says why. Check your producer's delivery result: `flush()` alone does not raise it.
+</Aside>
+
+## How it works
+
+<Diagram name="06-scheduled-topics" alt="Scheduled topics flow: produce to vayu.schedule, per-partition heap, intent written first, idempotent delivery, crash recovery" />
+
+- **Durable.** Pending records live in `vayu.schedule`, a normal topic (fsynced like any other, retention forced off). Nothing is held only in memory.
+- **No timer per message.** Each `vayu.schedule` partition keeps a min-heap of (due time, offset): 16 bytes per pending record, payloads stay on disk. Past one million entries per partition, the latest-due half is dropped from memory and re-read from the log when its time comes near.
+- **Exactly once.** Before delivering, the scheduler writes its new cursor plus an *intent* (target partition, first sequence number, offsets) to `__vayu_schedule_state` and fsyncs it. Deliveries use the scheduler's own idempotent producer id. After a crash the last intent is re-sent with the same producer id and sequences, so whatever already landed is answered as a duplicate and the rest is appended once.
+- **Cleanup.** Whole segments of `vayu.schedule` below the lowest undelivered offset are deleted.
+- **Scaling.** One scheduler task per `vayu.schedule` partition; add partitions to spread the load (`vayu.schedule` is created with `--default-partitions` partitions).
+
+The tests `schedule::tests::restart_and_crash_never_lose_or_duplicate` and `big_rounds_split_into_batches_and_survive_a_crash_mid_delivery` cover the crash paths.
+
+The [web console](/guides/console/) has a page that shows pending scheduled records.

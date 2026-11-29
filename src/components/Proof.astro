@@ -1,0 +1,10 @@
+---
+// A terminal screenshot from docs/proof (real captured output, rendered by docs/proof/render.py).
+interface Props { name: string; alt: string; caption?: string }
+const { name, alt, caption } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<figure class="vy-figure vy-proof">
+  <a href={`${base}/proof/${name}.png`}><img src={`${base}/proof/${name}.png`} alt={alt} width="1200" loading="lazy" /></a>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

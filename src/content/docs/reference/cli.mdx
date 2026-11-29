@@ -1,0 +1,189 @@
+---
+title: CLI reference
+description: Every vayu subcommand and flag, from vayu --help (v0.0.1).
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`vayu` is one binary: broker, client tools and benchmark. Client commands share the [connection flags](/reference/configuration/#client-commands) (`-b`, `--tls`, `--ca`, `--cert`, `--key`, `--sasl-mechanism`, `--username`, `--password`) and their `VAYU_*` environment variables.
+
+```text
+Usage: vayu [OPTIONS] <COMMAND>
+
+Commands:
+  start    Run the broker
+  topic    Create, list, describe and delete topics
+  produce  Send lines from stdin to a topic, one record per line
+  consume  Print records of a topic to stdout
+  mcp      MCP server on stdio so AI agents can use topics (read-only unless --allow-writes)
+  bench    Load-test any Kafka-compatible broker: throughput and latency percentiles
+  user     Add, list and delete SASL/SCRAM users
+  acl      Add, list and remove ACLs (like kafka-acls.sh)
+  version  Print the version
+```
+
+## vayu start
+
+Runs the broker. All flags and environment variables are in the [configuration reference](/reference/configuration/#broker-vayu-start).
+
+```sh
+vayu start
+vayu start --listen 0.0.0.0:9092 --data-dir /var/lib/vayu --console --mcp
+```
+
+## vayu topic
+
+| Command | Flags |
+|---|---|
+| `vayu topic create <TOPIC>` | `-p, --partitions` (default: the broker's), `--replication-factor` (default: the broker's), `--if-not-exists` |
+| `vayu topic list` | |
+| `vayu topic describe <TOPIC>` | shows partitions, leaders and configs |
+| `vayu topic delete <TOPIC>` | |
+
+```sh
+vayu topic create hello --partitions 3
+vayu topic describe hello
+```
+
+```text
+Topic: hello	TopicId: 8bd53ff0-708b-4264-ad51-435b966033cc	PartitionCount: 3	ReplicationFactor: 1	Configs: 
+	Topic: hello	Partition: 0	Leader: 0	Replicas: 0	Isr: 0
+	Topic: hello	Partition: 1	Leader: 0	Replicas: 0	Isr: 0
+	Topic: hello	Partition: 2	Leader: 0	Replicas: 0	Isr: 0
+```
+
+## vayu produce
+
+`vayu produce <TOPIC>` sends one record per line of stdin. Lines already buffered go out together in one batch per partition; an interactive line goes out at once. A missing topic is created.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `-p, --partition` | key hash | Write every record to this partition |
+| `--parse-key` | off | Parse each line as `KEY<sep>VALUE` (Kafka `parse.key=true`) |
+| `--key-separator` | tab | Separator for `--parse-key` |
+| `--acks` | `-1` | `0`, `1`, `-1`/`all` |
+| `--deliver-after` | | Deliver each record this long from now (`1500ms`, `30s`, `5m`, `2h`, `1d`) via `vayu.schedule` |
+| `--deliver-at` | | Deliver at this time: epoch ms or ISO-8601 (`2026-01-31T09:30:00Z`) |
+
+```sh
+printf 'user-1:signed up\nuser-2:paid\n' | vayu produce orders --parse-key --key-separator ':'
+echo hi | vayu produce reminders --deliver-after 3s
+```
+
+<Aside type="caution" title="Large piped inputs">
+`vayu produce` puts up to 10,000 buffered lines in one batch per partition, without a byte limit. If those lines add up to more than the topic's `max.message.bytes` (1 MiB by default), the broker rejects the batch with `MESSAGE_TOO_LARGE`. Split big inputs or use a Kafka client until this is fixed.
+</Aside>
+
+## vayu consume
+
+`vayu consume <TOPIC>` prints records to stdout, without a consumer group (nothing is committed).
+
+| Flag | What it does |
+|---|---|
+| `--from-beginning` | Start at the earliest offset (default: only new records) |
+| `-p, --partition` | Read only this partition (default: all) |
+| `--offset` | Start at this offset (needs `--partition`) |
+| `--max-messages` | Exit after this many records |
+| `--timeout-ms` | Exit if no record arrives for this long |
+| `--print-key` | Print `KEY<tab>VALUE` |
+| `--print-offset` | Print partition and offset before each record |
+
+```sh
+vayu consume hello --from-beginning --max-messages 3 --print-offset
+```
+
+```text
+0	0	one
+0	1	two
+0	2	three
+Processed a total of 3 messages
+```
+
+## vayu bench
+
+Load-tests any Kafka-compatible broker (VayuMQ, Apache Kafka, Redpanda, ...) with a producer that batches like the Java client, and reports records/s, MB/s and latency percentiles (avg, p50, p95, p99, p99.9, max). With `--consumers`, it also reports end-to-end latency.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--topic` | `vayu-bench` | Topic; created with `--partitions` if missing |
+| `--partitions` | `8` | Partitions when the topic is created |
+| `--producers` | `1` | Concurrent producers, each with its own connection |
+| `--consumers` | `0` | Concurrent consumers; adds end-to-end latency |
+| `--num-records` | `1000000` | Total records (all producers) |
+| `--duration` | | Run for N seconds instead of `--num-records` |
+| `--warmup` | `0` | Exclude the first N seconds |
+| `--record-size` | `1024` | Value size in bytes |
+| `--throughput` | `-1` | Target records/s over all producers (`-1` = as fast as possible) |
+| `--acks` | `all` | `0`, `1`, `-1`/`all` |
+| `--batch-size` | `16384` | Kafka `batch.size` |
+| `--linger-ms` | `5` | Kafka `linger.ms` |
+| `--max-in-flight` | `5` | Kafka `max.in.flight.requests.per.connection` |
+| `--buffer-memory` | `33554432` | Kafka `buffer.memory` |
+| `--reporting-interval` | `5000` | Progress report interval, ms |
+
+```sh
+vayu bench -b localhost:9092 --num-records 1000000 --record-size 1024 --producers 1 --acks all
+vayu bench --throughput 50000 --consumers 2 --duration 30 --warmup 5
+```
+
+With `--throughput -1` the producer keeps its buffer full, so latency mostly measures queueing; use a fixed `--throughput` to measure latency. Results: [benchmarks](/internals/benchmarks/).
+
+## vayu mcp
+
+`vayu mcp [--allow-writes]` runs an MCP server on stdio. See [MCP server](/guides/mcp/).
+
+## vayu user
+
+SASL/SCRAM users. Passwords come from `VAYU_USER_PASSWORD` or stdin, never a flag.
+
+| Command | Flags |
+|---|---|
+| `vayu user add <NAME>` | `--mechanism` (default `SCRAM-SHA-256,SCRAM-SHA-512`), `--iterations` (4096 to 16384, default 4096), `--data-dir` |
+| `vayu user list` | `--data-dir` |
+| `vayu user delete <NAME>` | `--data-dir` |
+
+Without `--data-dir`, they use the Kafka API (AlterUserScramCredentials, so `kafka-configs.sh` works too) and need a running broker. With `--data-dir`, they edit the user store of a **stopped** broker, which is how you create the first user.
+
+```sh
+VAYU_USER_PASSWORD=admin-secret vayu user add admin --data-dir ./data
+vayu user list --data-dir ./data
+```
+
+```text
+user admin saved in ./data; a running broker picks it up on restart
+admin	SCRAM-SHA-256 (iterations 4096), SCRAM-SHA-512 (iterations 4096)
+```
+
+## vayu acl
+
+ACLs, like `kafka-acls.sh`.
+
+| Command | What it does |
+|---|---|
+| `vayu acl add` | Add ACLs: every principal × operation on the resource |
+| `vayu acl list` | List ACLs (all, or on the given resource / principal) |
+| `vayu acl remove` | Remove the ACLs matching exactly these arguments |
+
+| Flag | What it does |
+|---|---|
+| `--allow-principal`, `--deny-principal` | Principal, e.g. `User:alice` (repeatable). DENY wins over ALLOW |
+| `--operation` | `Read`, `Write`, `Create`, `Delete`, `Alter`, `Describe`, `ClusterAction`, `DescribeConfigs`, `AlterConfigs`, `IdempotentWrite`, `All` (repeatable) |
+| `--topic`, `--group`, `--transactional-id`, `--cluster` | The resource |
+| `--resource-pattern-type` | `literal` or `prefixed` (list/remove also `any`, `match`) |
+| `--host` | IP address or `*` (default) |
+| `--principal` | `list` only: ACLs of this principal |
+
+```sh
+vayu acl add --allow-principal User:alice --operation Write --operation Describe --topic orders
+vayu acl list
+```
+
+## vayu version
+
+```sh
+vayu version
+```
+
+```text
+vayu 0.0.1
+```

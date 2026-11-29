@@ -1,0 +1,20 @@
+---
+title: Roadmap
+description: What is done, what is next, and what comes later.
+---
+
+Dates are not promised; order is.
+
+| Stage | Scope |
+|---|---|
+| **0.1** (first release) | Kafka 4.x wire protocol (produce/fetch, idempotent producers, classic consumer groups, admin and ACL APIs); segments, retention, compaction; TLS, SASL PLAIN/SCRAM, ACLs; scheduled topics; built-in Postgres CDC; web console (built in, and standalone for Apache Kafka and Redpanda); MCP server; 3-node replication (Raft metadata quorum, ISR, leader epochs, failover); `vayu` CLI and bench |
+| **Next** | Deterministic simulation testing; adding and removing nodes, leader rebalancing; scheduled topics and CDC in cluster mode; TLS on the internal cluster port; tiered storage on S3; Schema Registry (Confluent-compatible REST API) |
+| **Later** | Transactions / exactly-once; MySQL CDC; large payloads (claim-check to S3); KIP-848 consumer protocol; share groups (queues); Helm chart and Kubernetes operator; Jepsen |
+| **Enterprise** | SSO + RBAC, audit logs, migration with offset preservation, multi-region replication, BYOC control plane, compliance packs, Oracle / SQL Server / DB2 CDC |
+
+## Testing roadmap
+
+1. Unit tests, client matrix, crash tests, protocol fuzzing: **today**.
+2. Deterministic simulation (v1): the whole cluster in a simulated world with injected crashes, network splits and disk faults, millions of runs, each reproducible from a seed.
+3. Jepsen (v2): independent correctness testing, report published.
+4. Benchmarks: `vayu bench` plus OpenMessaging Benchmark with full configs and 12 h+ runs.
