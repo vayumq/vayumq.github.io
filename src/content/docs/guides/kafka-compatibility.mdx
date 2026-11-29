@@ -58,7 +58,7 @@ Produce validation follows Kafka 4.x's `LogValidator` checks in Kafka's order an
 | Go `franz-go` | 1.22.3 | PASS | PASS | PASS | PASS | PASS | – |
 | Node.js `kafkajs` | 2.2.4 | PASS | PASS | PASS | PASS | PASS | – |
 
-Last run: 2026-11-28, **26/26 cells pass**. The screenshot and the scenario list are on [Testing & proof](/internals/testing/#client-compatibility).
+Last run: 2026-11-28, **25/25 scenarios pass**, plus the perf test. The screenshot and the scenario list are on [Testing & proof](/internals/testing/#client-compatibility).
 
 Also verified by hand while writing these docs: `kafka-topics.sh --create --config ...`, `kafka-configs.sh --describe`, `kafka-consumer-groups.sh --describe`, console producer/consumer over `SASL_SSL` with SCRAM-SHA-512, and a Kafka Connect worker in distributed mode.
 
