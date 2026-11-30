@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Read-only demo of the VayuMQ console with data recorded from a real broker under load. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F2F4F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0F1A" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Click through the VayuMQ web console: live data flow, topics, messages, consumer lag. Recorded from a real broker under load.">
+<title>VayuMQ console demo</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preload" href="plex-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<style>
+  .vy-demo-pill { position: fixed; right: 16px; bottom: 16px; z-index: 1000; display: flex; gap: 10px; align-items: center;
+    padding: 8px 10px 8px 14px; border-radius: 999px; font: 500 13px/1.2 "IBM Plex Sans", system-ui, sans-serif;
+    background: #0F172A; color: #E2E8F0; border: 1px solid #334155; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+  .vy-demo-pill a { color: #0F172A; background: #FF9933; text-decoration: none; padding: 5px 10px; border-radius: 999px; font-weight: 600; }
+  .vy-demo-pill a:hover { background: #FFB15C; }
+  @media (max-width: 560px) { .vy-demo-pill span { display: none; } }
+</style>
+<script src="player.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<div class="vy-demo-pill" role="note"><span>Demo · recorded from a real VayuMQ broker under load · read-only</span><a href="/quickstart/">Install</a></div>
+<noscript>The VayuMQ console demo needs JavaScript.</noscript>
+</body>
+</html>
