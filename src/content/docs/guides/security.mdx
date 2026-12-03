@@ -137,6 +137,10 @@ vayu start --listen SASL_SSL://0.0.0.0:9093,PLAINTEXT://127.0.0.1:9092 --ssl-cer
 
 With `--advertised-port`, only the first listener's advertised port changes; the others advertise their own port.
 
+## Users and ACLs in a cluster
+
+In a [cluster](/guides/cluster/), users and ACLs are replicated like topics: add or remove them through any node and every node enforces the change within moments. Users created with `vayu user add --data-dir` before a node first joins are merged in once when it starts; after that, manage them over the Kafka API.
+
 ## mTLS and certificate principals
 
 `--ssl-client-auth required` (or `requested`) with `--ssl-ca` asks clients for a certificate. On an `SSL` listener, the certificate's subject DN becomes the principal (`User:CN=alice,O=Acme`), as Kafka's default principal builder does. On `SASL_SSL` the SASL user is the principal.
