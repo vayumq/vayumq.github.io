@@ -36,7 +36,22 @@ vayu start --node-id 3 --advertised-host host3 --data-dir /var/lib/vayu \
 
 - Clients connect on 9092 as usual (`--listen`), to any node: `bootstrap.servers=host1:9092,host2:9092,host3:9092`.
 - `--peers` lists every node with its **internal** address (Raft and replication), the same list on every node.
-- Port 9193 has no authentication yet: keep it on a private network or behind a firewall.
+- Secure port 9193 with mutual TLS (next section). Without it, the port is unencrypted and unauthenticated, and VayuMQ warns at startup: keep it on a private network.
+
+## Secure node-to-node traffic (mutual TLS)
+
+Give every node a certificate signed by one cluster CA:
+
+```sh
+vayu start --node-id 1 --peers 1@host1:9193,2@host2:9193,3@host3:9193 \
+  --cluster-ssl-cert node1.pem --cluster-ssl-key node1.key --cluster-ssl-ca cluster-ca.pem \
+  --authorizer --super-users "User:CN=node1;User:CN=node2;User:CN=node3;User:admin"
+```
+
+- Every connection between nodes is TLS, and **both sides must show a certificate the cluster CA signed**. Others are refused before any request is read.
+- Each node certificate needs its `--peers` host name or IP in the subjectAltName, and both `serverAuth` and `clientAuth` extended key usage.
+- With `--authorizer`, a node's principal (`User:<certificate subject>`) must also be a super user or be allowed `ClusterAction` on the cluster, as in Kafka. Prefer `--super-users` for nodes: it doesn't depend on ACLs that travel over this same port.
+- If you already pass `--ssl-cert`, `--ssl-key` and `--ssl-ca` for clients, nodes reuse them unless you give `--cluster-ssl-*`. A separate CA for nodes is safer: then a client certificate can never pass for a node.
 - Start the nodes in any order. Topics get replication factor 3 and `min.insync.replicas=2` unless you ask otherwise (`--default-replication-factor` changes the default).
 
 ## Three nodes on one machine (to try it)
