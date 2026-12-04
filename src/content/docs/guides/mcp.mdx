@@ -14,13 +14,28 @@ VayuMQ has a built-in [Model Context Protocol](https://modelcontextprotocol.io) 
 | `list_topics` | Topics with their partition counts | read |
 | `describe_topic` | Partitions, earliest/latest offsets, message count, non-default configs | read |
 | `consume` | Read records without joining a group (nothing is committed): from an offset, a timestamp, the beginning, or the last N per partition. Capped by `max_records` and `max_bytes`; long keys/values are cut | read |
+| `search_messages` | Find records by text (key, value or headers), by a JSON field (`json_path`, optionally `equals`), or by time. Scans newest first (or from the beginning) up to `scan_limit` records and says how many it examined and where to continue | read |
 | `list_groups` | Consumer groups and their state | read |
 | `describe_group` | Members, committed offset, end offset and lag per partition | read |
+| `diagnose_group` | Samples lag twice and explains in plain words what is wrong, with a severity: no running consumers, stuck or slow consumers, falling behind or catching up (with rates and a time estimate), rebalancing, idle consumers, partitions nobody consumes, lag piled on one partition | read |
+| `cluster_health` | Partitions with no live leader, below or at `min.insync.replicas`, under-replicated, using the same definitions as `kafka-topics.sh --describe`; overall status healthy, degraded or critical | read |
 | `create_topic` | Create a topic | write |
-| `delete_topic` | Delete a topic and its records | write |
+| `delete_topic` | Delete a topic and its records; `confirm` must repeat the topic name | write |
 | `produce` | Write one record (key, value, headers); returns partition and offset | write |
+| `reset_group_offsets` | Move a group's committed offsets (earliest, latest, offset, shift, time), like `kafka-consumer-groups.sh --reset-offsets`. Plans only unless `dry_run: false`; the group must have no running consumers | write |
 
-**Safe by default:** the write tools are not even listed unless writes are enabled (`--allow-writes` / `--mcp-allow-writes`), and every read is capped so a big topic never floods the model's context.
+## Safe by default
+
+- **Read-only unless you allow writes.** The write tools are not even listed without `--allow-writes` (`vayu mcp`) or `--mcp-allow-writes` (`vayu start`).
+- **Guards on the dangerous tools.** `delete_topic` needs the topic name twice; `reset_group_offsets` only shows its plan until called with `dry_run: false`.
+- **The agent is a user.** Over HTTP each agent logs in as a VayuMQ user and the broker's ACLs decide what it may do; over stdio it uses the SASL user you give `vayu mcp`.
+- **Masking.** The masking rules you set in the web console (for example, hide the `card` field in `payments`) also apply to everything an agent reads or searches, so masked data never reaches the model.
+- **Capped reads.** Every result is capped in records and bytes, so a big topic never floods the model's context.
+- **Audit log.** With `--audit-log FILE` (`vayu mcp`) or `--mcp-audit-log FILE` (`vayu start`), every call is appended as one JSON line: who, which tool, the arguments, success or the error, and how long it took. Record keys, values and headers are logged as their sizes only, so the file is safe to ship to your SIEM:
+
+```json
+{"args":{"confirm":"order","topic":"orders"},"error":"not deleted: confirm must be exactly the topic name \"orders\"","ms":0,"ok":false,"principal":"User:alice","result_bytes":0,"tool":"delete_topic","transport":"http","ts_ms":1796345621050}
+```
 
 ## Two transports
 
@@ -30,7 +45,8 @@ The agent starts `vayu mcp` as a subprocess. Works with any broker the CLI can r
 
 ```sh
 vayu mcp -b localhost:9092                 # read-only
-vayu mcp -b localhost:9092 --allow-writes  # plus create_topic, delete_topic, produce
+vayu mcp -b localhost:9092 --allow-writes  # plus the write tools
+vayu mcp -b localhost:9092 --audit-log ~/vayu-mcp-audit.log
 ```
 </TabItem>
 <TabItem label="HTTP (vayu start --mcp)">
@@ -76,7 +92,7 @@ Use the full path to `vayu` if it is not on the app's `PATH`.
 </TabItem>
 </Tabs>
 
-Then ask things like *"Which consumer groups are lagging?"* or *"Show me the last 5 records in orders."*
+Then ask things like *"Why is the billing group lagging?"*, *"Is the cluster healthy?"*, *"Find orders for customer 42"* or *"Show me the last 5 records in orders."*
 
 ## Check it by hand
 
@@ -91,7 +107,7 @@ printf '%s\n' \
  | vayu mcp -b localhost:9092
 ```
 
-The answers include `"serverInfo":{"name":"vayu","version":"0.0.1"}`, the five read tools, and for `list_topics` (from that run):
+The answers include `"serverInfo":{"name":"vayu","version":"0.0.1"}`, the read tools, and for `list_topics` (from that run):
 
 ```json
 {"topics":[{"name":"__vayu_schedule_state","partitions":1},{"name":"events","partitions":3},{"name":"hello","partitions":3},{"name":"reminders","partitions":1},{"name":"vayu.schedule","partitions":1}],"total":5}

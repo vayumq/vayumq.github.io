@@ -81,6 +81,46 @@ vayu consume orders --from-beginning --timeout-ms 3000 -b localhost:9292 | wc -l
 vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir /tmp/vayu1 &   # it catches up and rejoins the ISR
 ```
 
+## Add, remove and rebalance nodes
+
+Add a node: start it with an empty data directory and `--join`, then add it from anywhere.
+
+```sh
+# on host4
+vayu start --node-id 4 --peers 4@host4:9193 --join --data-dir /data
+# from anywhere
+vayu cluster add-node 4 host4:9193 -b host1:9092
+vayu cluster status -b host1:9092
+```
+
+The node joins as a learner, catches up, then becomes a voter. Running the command twice is safe.
+
+Move partitions onto it with Kafka's own tool. `--throttle` limits only replicas that are still
+catching up, so `acks=all` writes are never slowed:
+
+```sh
+kafka-reassign-partitions.sh --bootstrap-server host1:9092 \
+  --reassignment-json-file plan.json --execute --throttle 50000000
+kafka-reassign-partitions.sh --bootstrap-server host1:9092 \
+  --reassignment-json-file plan.json --verify   # also clears the throttle
+```
+
+Leaders move back to their preferred node every 5 minutes on their own, or now with
+`kafka-leader-election.sh --election-type PREFERRED --all-topic-partitions`.
+
+Remove a node: `remove-node` first moves every replica off it, then takes it out of the quorum.
+Stop the process afterwards.
+
+```sh
+vayu cluster remove-node 1 -b host2:9092 --throttle 50000000
+```
+
+It refuses to remove the last node, or one whose removal would lose the quorum.
+
+When the disk has less than `--min-free-disk-bytes` free (default 256 MiB), writes get
+`KAFKA_STORAGE_ERROR`, which clients retry, until space frees up. Nothing is corrupted and no
+restart is needed.
+
 ## What happens when a node dies
 
 1. The node stops heartbeating. After 5 s the controller fences it.
@@ -98,6 +138,7 @@ of being acknowledged by one node. That is `min.insync.replicas=2` doing its job
 ```sh
 tests/cluster.sh     # 3 local nodes, RF=3, acks=all, replicas byte-identical
 tests/failover.sh    # 10 x kill -9 of the leader under load: acked = found, 0 lost, 0 duplicated
+tests/cluster-ops.sh # add a node, move partitions with kill -9 mid-move, remove a node: 0 lost
 ```
 
 The console (`--console`) Brokers page shows every node, which one is the controller, its
