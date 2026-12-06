@@ -9,40 +9,67 @@ VayuMQ targets **Kafka 4.x clients** (the KRaft era). It only advertises an API 
 
 ## Supported APIs
 
-This table is the union of the three `SUPPORTED` tables in the code (`src/server.rs`, `src/group.rs`, `src/admin.rs`): **30 APIs**.
+This table is generated from the `SUPPORTED` tables in the code (`src/server.rs`, `src/group.rs`, `src/share.rs`, `src/txn.rs`, `src/admin.rs`, `src/cluster/`, `src/auth/`): **57 APIs**.
 
-| API | Versions | Handled in |
+| API | Versions | Area |
 |---|---|---|
-| ApiVersions | 0–4 | `server.rs` |
-| Metadata | 0–12 | `server.rs` |
-| CreateTopics | 2–7 | `server.rs` |
-| Produce | 3–11 | `server.rs`, `data.rs` |
-| Fetch | 4–12 | `server.rs`, `data.rs` |
-| ListOffsets | 1–8 | `server.rs`, `data.rs` |
-| InitProducerId | 0–5 | `server.rs`, `data.rs` |
-| SaslHandshake | 1 | `server.rs`, `auth/` |
-| SaslAuthenticate | 0–2 | `server.rs`, `auth/` |
-| CreateAcls | 1–3 | `auth/` |
-| DescribeAcls | 1–3 | `auth/` |
-| DeleteAcls | 1–3 | `auth/` |
-| DescribeUserScramCredentials | 0 | `auth/` |
-| AlterUserScramCredentials | 0 | `auth/` |
-| DescribeClientQuotas | 0–1 | `server.rs` (answers "no quotas") |
-| FindCoordinator | 0–6 | `group.rs` |
-| JoinGroup | 0–9 | `group.rs` |
-| SyncGroup | 0–5 | `group.rs` |
-| Heartbeat | 0–4 | `group.rs` |
-| LeaveGroup | 0–5 | `group.rs` |
-| OffsetCommit | 2–9 | `group.rs` |
-| OffsetFetch | 1–9 | `group.rs` |
-| ListGroups | 0–5 | `group.rs` |
-| DescribeGroups | 0–6 | `group.rs` |
-| DeleteGroups | 0–2 | `group.rs` |
-| DescribeConfigs | 1–4 | `admin.rs` |
-| IncrementalAlterConfigs | 0–1 | `admin.rs` |
-| DeleteTopics | 1–6 | `admin.rs` |
-| CreatePartitions | 0–3 | `admin.rs` |
-| DescribeCluster | 0–2 | `admin.rs` |
+| ApiVersions | 0–4 | Core |
+| Metadata | 0–12 | Core |
+| Produce | 3–12 | Core |
+| Fetch | 4–12 | Core |
+| ListOffsets | 1–8 | Core |
+| OffsetForLeaderEpoch | 2–4 | Core |
+| DescribeTopicPartitions | 0 | Core |
+| CreateTopics | 2–7 | Core |
+| DeleteTopics | 1–6 | Core |
+| CreatePartitions | 0–3 | Core |
+| DeleteRecords | 0–2 | Core |
+| DescribeConfigs | 1–4 | Core |
+| IncrementalAlterConfigs | 0–1 | Core |
+| DescribeCluster | 0–2 | Core |
+| DescribeLogDirs | 1–4 | Core |
+| DescribeClientQuotas | 0–1 | Core |
+| FindCoordinator | 0–6 | Consumer groups (classic and KIP-848) |
+| JoinGroup | 0–9 | Consumer groups (classic and KIP-848) |
+| SyncGroup | 0–5 | Consumer groups (classic and KIP-848) |
+| Heartbeat | 0–4 | Consumer groups (classic and KIP-848) |
+| LeaveGroup | 0–5 | Consumer groups (classic and KIP-848) |
+| OffsetCommit | 2–9 | Consumer groups (classic and KIP-848) |
+| OffsetFetch | 1–9 | Consumer groups (classic and KIP-848) |
+| OffsetDelete | 0 | Consumer groups (classic and KIP-848) |
+| ListGroups | 0–5 | Consumer groups (classic and KIP-848) |
+| DescribeGroups | 0–6 | Consumer groups (classic and KIP-848) |
+| DeleteGroups | 0–2 | Consumer groups (classic and KIP-848) |
+| ConsumerGroupHeartbeat | 0–1 | Consumer groups (classic and KIP-848) |
+| ConsumerGroupDescribe | 0–1 | Consumer groups (classic and KIP-848) |
+| ShareGroupHeartbeat | 1 | Share groups (KIP-932) |
+| ShareGroupDescribe | 1 | Share groups (KIP-932) |
+| ShareFetch | 1 | Share groups (KIP-932) |
+| ShareAcknowledge | 1 | Share groups (KIP-932) |
+| DescribeShareGroupOffsets | 0 | Share groups (KIP-932) |
+| AlterShareGroupOffsets | 0 | Share groups (KIP-932) |
+| DeleteShareGroupOffsets | 0 | Share groups (KIP-932) |
+| InitProducerId | 0–5 | Transactions and idempotence |
+| AddPartitionsToTxn | 0–5 | Transactions and idempotence |
+| AddOffsetsToTxn | 0–4 | Transactions and idempotence |
+| TxnOffsetCommit | 0–5 | Transactions and idempotence |
+| EndTxn | 0–5 | Transactions and idempotence |
+| DescribeTransactions | 0 | Transactions and idempotence |
+| ListTransactions | 0–1 | Transactions and idempotence |
+| DescribeProducers | 0 | Transactions and idempotence |
+| DescribeQuorum | 0–2 | Cluster (Raft, replication) |
+| AddRaftVoter | 0 | Cluster (Raft, replication) |
+| RemoveRaftVoter | 0 | Cluster (Raft, replication) |
+| ElectLeaders | 0–2 | Cluster (Raft, replication) |
+| AlterPartitionReassignments | 0–1 | Cluster (Raft, replication) |
+| ListPartitionReassignments | 0 | Cluster (Raft, replication) |
+| SaslHandshake | 1 | Security |
+| SaslAuthenticate | 0–2 | Security |
+| CreateAcls | 1–3 | Security |
+| DescribeAcls | 1–3 | Security |
+| DeleteAcls | 1–3 | Security |
+| DescribeUserScramCredentials | 0 | Security |
+| AlterUserScramCredentials | 0 | Security |
 
 Produce validation follows Kafka 4.x's `LogValidator` checks in Kafka's order and with Kafka's error codes (`src/data/validate.rs`): one v2 record batch per partition, CRC, timestamps against `message.timestamp.*`, `max.message.bytes`, keys required on compacted topics, and so on.
 
@@ -65,14 +92,18 @@ Also verified by hand while writing these docs: `kafka-topics.sh --create --conf
 ## Known gaps
 
 <Aside type="caution">
-These are not supported today. A client that needs them gets an error, never silent misbehaviour.
+These are not supported today. A client that needs them gets an error or a documented fallback, never silent misbehaviour.
 </Aside>
 
-- **Transactions / exactly-once semantics.** Transactional batches and `transactional.id` are rejected (`INVALID_REQUEST`); the transaction APIs (`AddPartitionsToTxn`, `EndTxn`, ...) are not advertised. Idempotent producers do work. Planned for v2.
-- **Replication.** Single node only; replication factor is always 1. Raft replication is planned for v1.
-- **KIP-848 consumer protocol** (`ConsumerGroupHeartbeat`) and share groups: use the classic protocol (the default in current clients).
+- **Admin APIs:** the old `AlterConfigs` (tools use `IncrementalAlterConfigs`), `AlterClientQuotas`, `AlterReplicaLogDirs`, delegation tokens, `UpdateFeatures` and Kafka Streams groups (KIP-1071) are not implemented yet.
 - **Fetch sessions (KIP-227):** not implemented; clients send full fetch requests, which works but costs more bytes per request.
 - **Quotas:** `DescribeClientQuotas` answers that there are none; quotas are not enforced.
 - **Old clients:** Produce below v3, Fetch below v4 and message formats older than v2 (pre-0.11 clients) are not supported.
 - **Older SASL handshake:** `SaslHandshake` v0 (raw tokens, pre-KIP-152) is not supported.
-- **Topic configs:** only the 13 configs in the [configuration reference](/reference/configuration/#topic-configs) are accepted; any other is rejected with `INVALID_CONFIG`.
+- **Topic configs:** only the configs in the [configuration reference](/reference/configuration/#topic-configs) are accepted; any other is rejected with `INVALID_CONFIG`.
+- **Share groups:** ShareFetch/ShareAcknowledge v2 (`RENEW`, KIP-1222), share-group lag in `DescribeShareGroupOffsets` v1 and the dead-letter queue (KIP-1191) are not supported yet; clients fall back to v1/v0.
+- **Transactions:** `ListTransactions` v2 (transactional id regex) is not supported; `__transaction_state` has one partition.
+- **Consumer groups:** no per-group config overrides, no pluggable or rack-aware assignors.
+- **Replication:** every node is a Raft voter; one log dir per broker; no eligible leader replicas (KIP-966).
+
+The full, current lists live next to each design: [transactions](https://github.com/vayumq/vayumq/blob/main/docs/transactions.md), [share groups](https://github.com/vayumq/vayumq/blob/main/docs/share-groups.md), [consumer groups](https://github.com/vayumq/vayumq/blob/main/docs/consumer-groups.md) and [replication](https://github.com/vayumq/vayumq/blob/main/docs/replication.md).

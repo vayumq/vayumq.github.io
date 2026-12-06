@@ -5,7 +5,7 @@ description: Every vayu start flag and environment variable, client connection s
 
 import { Aside } from '@astrojs/starlight/components';
 
-Every flag can also be set with the environment variable next to it; a flag on the command line wins. Taken from `src/main.rs` and `vayu start --help` (v0.0.1).
+Every flag can also be set with the environment variable next to it; a flag on the command line wins. Taken from `src/main.rs` and `vayu start --help` (v0.1.0).
 
 ## Broker: `vayu start`
 
@@ -44,17 +44,48 @@ Every flag can also be set with the environment variable next to it; a flag on t
 |---|---|---|---|
 | `--console [ADDR]` | | off; `127.0.0.1:9080` if given without ADDR | Web console and Prometheus `/metrics`. Needs a login once SASL users exist; a non-loopback ADDR needs that login plus `--ssl-cert` (HTTPS), or `--console-insecure-no-auth`. |
 | `--console-allow-writes` | | off | Let the console create/delete topics and produce test messages. |
+| `--console-config` | `VAYU_CONSOLE_CONFIG` |  | Console settings file: other clusters to show and data-masking rules (default ~/.config/vayu/console.toml). |
 | `--console-insecure-no-auth` | | off | Serve the console without login or TLS, on any address (trusted networks only). |
 | `--mcp [ADDR]` | | off; `127.0.0.1:9093` if given without ADDR | MCP server (Streamable HTTP) at `http://ADDR/mcp`. Loopback addresses only. |
+| `--mcp-audit-log` | `VAYUMQ_MCP_AUDIT_LOG` |  | Append one JSON line per MCP tool call (who, tool, arguments without record data, outcome). |
 | `--mcp-allow-writes` | | off | Enable the MCP write tools (`create_topic`, `delete_topic`, `produce`). |
+
+### Cluster
+
+See the [cluster guide](/guides/cluster/).
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--node-id` | `VAYUMQ_NODE_ID` |  | This node's id in a cluster (Kafka node.id); needs `--peers`. |
+| `--peers` | `VAYUMQ_PEERS` |  | Every node of the cluster with its internal (Raft + replication) address, this one included, e.g. 1@host1:9193,2@host2:9193,3@host3:9193. Without it the broker runs as a single node. |
+| `--join` | `VAYUMQ_JOIN` |  | Join a running cluster instead of forming one: start with an empty `--data-dir`, then run `vayu cluster add-node ID HOST:PORT` against the cluster (Kafka: a controller formatted with `--no-initial-controllers`, then kafka-metadata-quorum.sh add-controller). |
+| `--default-replication-factor` | `VAYUMQ_DEFAULT_REPLICATION_FACTOR` |  | Replication factor of topics created without one (default: 3, or the node count if smaller). |
+| `--cluster-ssl-cert` | `VAYUMQ_CLUSTER_SSL_CERT` |  | Certificate (PEM) this node shows the other nodes. With `--cluster-ssl-key` and `--cluster-ssl-ca`, node-to-node traffic is mutual TLS (default: `--ssl-cert`/`--ssl-key`/`--ssl-ca` when all three are given). Each node's certificate needs its `--peers` host name or IP (subjectAltName) and both serverAuth and clientAuth key usage. |
+| `--cluster-ssl-key` | `VAYUMQ_CLUSTER_SSL_KEY` |  | Private key (PEM) of `--cluster-ssl-cert`. |
+| `--cluster-ssl-ca` | `VAYUMQ_CLUSTER_SSL_CA` |  | CA (PEM) that signs every node's certificate; only nodes with such a certificate connect. With `--authorizer`, a node's principal (`User:<certificate subject>`) must also be in `--super-users` or be allowed ClusterAction on the cluster, as in Kafka. |
+| `--auto-leader-rebalance-enable` | `VAYUMQ_AUTO_LEADER_REBALANCE_ENABLE` | `true` | Move partition leadership back to each partition's preferred (first) replica when it drifted (Kafka auto.leader.rebalance.enable). |
+| `--leader-imbalance-check-interval-seconds` | `VAYUMQ_LEADER_IMBALANCE_CHECK_INTERVAL_SECONDS` | `300` | How often the controller checks leader balance (Kafka leader.imbalance.check.interval.seconds). |
+| `--leader-imbalance-per-broker-percentage` | `VAYUMQ_LEADER_IMBALANCE_PER_BROKER_PERCENTAGE` | `10` | Rebalance a broker's partitions once more than this percentage of those it should lead are led elsewhere (Kafka leader.imbalance.per.broker.percentage). |
+
+### Groups, transactions and disk
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--group-consumer-assignors` | `VAYUMQ_GROUP_CONSUMER_ASSIGNORS` | `uniform,range` | Consumer group protocol (KIP-848) server-side assignors, the first is the default (Kafka's group.consumer.assignors). |
+| `--group-consumer-heartbeat-interval-ms` | `VAYUMQ_GROUP_CONSUMER_HEARTBEAT_INTERVAL_MS` | `5000` | Consumer protocol heartbeat interval (Kafka's group.consumer.heartbeat.interval.ms). |
+| `--group-consumer-session-timeout-ms` | `VAYUMQ_GROUP_CONSUMER_SESSION_TIMEOUT_MS` | `45000` | Consumer protocol session timeout (Kafka's group.consumer.session.timeout.ms). |
+| `--group-consumer-migration-policy` | `VAYUMQ_GROUP_CONSUMER_MIGRATION_POLICY` | `bidirectional` | Converting groups between the classic and the consumer protocol (Kafka's group.consumer.migration.policy). |
+| `--transaction-version` | `VAYUMQ_TRANSACTION_VERSION` | `2` | Finalized transaction.version feature: 2 lets clients use transactions V2 (KIP-890), 0 keeps them on V1. |
+| `--producer-id-expiration-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_MS` | `86400000` | Forget a producer id idle this long with no open transaction (Kafka producer.id.expiration.ms). |
+| `--producer-id-expiration-check-interval-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_CHECK_INTERVAL_MS` | `600000` | How often idle producer ids are looked for (Kafka producer.id.expiration.check.interval.ms). |
+| `--min-free-disk-bytes` | `VAYUMQ_MIN_FREE_DISK_BYTES` | `268435456` | Refuse produce (KAFKA_STORAGE_ERROR, retriable) while the data dir's disk has less than this many bytes free, and accept it again once space is back; 0 disables the guard. |
 
 ### Logging and banner
 
 | Env | What it does |
 |---|---|
 | `RUST_LOG` | Log filter, default `info` (e.g. `RUST_LOG=debug`, `RUST_LOG=vayu::data=debug`). |
-| `NO_COLOR` | Plain startup banner without colours or animation. |
-| `VAYU_NO_ANIMATION` | Static banner (no animation). |
+| `NO_COLOR` | Startup banner without colours. |
 
 ### Fixed limits
 

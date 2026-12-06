@@ -41,7 +41,7 @@ Every produce here is fsynced before it is acknowledged.
 What this means today:
 
 - **VayuMQ is slower than Apache Kafka on raw throughput and tail latency in this run.** Part of that is the fsync on every produce (Kafka does not fsync by default), part is unfinished optimisation (for example, fetches still copy through user space). Performance work is ongoing; we will publish new numbers only from a quiet machine.
-- **VayuMQ is far smaller and lighter**: about 1 MiB of idle memory. The image was 13 MB in that build; with the console, CDC and security added it is now 70.6 MB on disk (18.4 MB compressed).
+- **VayuMQ is far smaller and lighter**: about 1 MiB of idle memory. The image size above is from that build; it grows as features are added.
 - That scoreboard ran an older build in which consumer groups were not finished (it shows 19/26 compatibility cells). The current build passes 25/25 plus the perf test (see [Testing & proof](/internals/testing/#client-compatibility)); the scoreboard has not been rerun yet.
 - `kill -9` does not drop the page cache, so a crash-test PASS does not prove fsync-before-ack; see the note on the testing page.
 

@@ -657,7 +657,7 @@ function Flow({ groups, topics, info }) {
         ${node(X.p, py, "Producers", inAll > 0 ? `${compact(inAll)} msg/s` : "idle", null, "prod", pw)}
         <g class="broker">
           <circle class="core" cx=${X.b} cy=${mid} r=${R} />
-          ${info && info.kind !== "vayumq" ? html`<text class="kind-mark" x=${X.b} y=${mid + 5}>${info.kind === "redpanda" ? "RP" : "K"}</text>` : html`<image href="logo.svg" x=${X.b - R * 0.72} y=${mid - R * 0.6} width=${R * 1.44} height=${R * 1.17} />`}
+          ${info && info.kind !== "vayumq" ? html`<text class="kind-mark" x=${X.b} y=${mid + 5}>${info.kind === "redpanda" ? "RP" : "K"}</text>` : html`<image href="logo.svg" x=${X.b - R * 0.65} y=${mid - R * 0.6} width=${R * 1.3} height=${R * 1.2} />`}
           <text x=${X.b} y=${mid + R + 18}>${narrow && kind.length > 8 ? kind.split(" ").pop() : kind}</text>
           ${internals ? (narrow ? html`<text class="sub" x=${X.b} y=${mid + R + 32}>saved to disk</text><text class="sub" x=${X.b} y=${mid + R + 45}>before ack</text>`
             : html`<text class="sub" x=${X.b} y=${mid + R + 32}>saved to disk before ack</text>`) : info.brokers != null && html`<text class="sub" x=${X.b} y=${mid + R + 32}>${plural(info.brokers, "broker")}</text>`}
@@ -1796,7 +1796,7 @@ function Palette({ onClose }) {
 
 // ---- shell ----------------------------------------------------------------------
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const Brand = () => html`<a class="brand" href="#/" aria-label="VayuMQ overview"><img src="logo.svg" alt="" width="34" height="28" /><span>Vayu<b>MQ</b></span></a>`;
+const Brand = () => html`<a class="brand" href="#/" aria-label="VayuMQ overview"><img src="logo.svg" alt="" width="30" height="28" /><span>Vayu<b>MQ</b></span></a>`;
 function App() {
   const { parts, query } = useRoute();
   const [info] = useApi(clusters.length ? "/api/overview" : null, 10000);
@@ -1888,7 +1888,7 @@ function Login({ methods = [] }) {
   };
   return html`<main class="login-page">
     <form class="login" onSubmit=${submit}>
-      <img src="logo.svg" alt="" width="64" height="52" />
+      <img src="logo.svg" alt="" width="64" height="59" />
       <h1>Sign in to VayuMQ</h1>
       <p class="muted">${session.edition === "enterprise" || methods.length ? "Sign in with your console account." : "Use your console user and password (for the built-in console: the same as your Kafka clients)."}</p>
       <label class="field"><span>User</span><input name="username" autocomplete="username" required autofocus /></label>
