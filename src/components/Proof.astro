@@ -1,10 +1,15 @@
 ---
-// A terminal screenshot from docs/proof (real captured output, rendered by docs/proof/render.py).
-interface Props { name: string; alt: string; caption?: string }
-const { name, alt, caption } = Astro.props;
-const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+// Real captured output of a test run (src/proof/*.txt, copied from docs/proof/raw/ in the main repo).
+interface Props { name: string; alt?: string; caption?: string }
+const { name, caption } = Astro.props;
+const runs = import.meta.glob('../proof/*.txt', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const text = runs[`../proof/${name}.txt`];
+if (text === undefined) throw new Error(`no proof output named ${name}`);
 ---
 <figure class="vy-figure vy-proof">
-  <a href={`${base}/proof/${name}.png`}><img src={`${base}/proof/${name}.png`} alt={alt} width="1200" loading="lazy" /></a>
+  <pre class="vy-proof-out"><code>{text}</code></pre>
   {caption && <figcaption>{caption}</figcaption>}
 </figure>
+<style>
+  .vy-proof-out { max-height: 28rem; overflow: auto; font-size: 0.8rem; line-height: 1.5; padding: 1rem; border-radius: 0.5rem; }
+</style>

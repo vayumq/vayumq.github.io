@@ -58,6 +58,7 @@ See the [cluster guide](/guides/cluster/).
 |---|---|---|---|
 | `--node-id` | `VAYUMQ_NODE_ID` |  | This node's id in a cluster (Kafka node.id); needs `--peers`. |
 | `--peers` | `VAYUMQ_PEERS` |  | Every node of the cluster with its internal (Raft + replication) address, this one included, e.g. 1@host1:9193,2@host2:9193,3@host3:9193. Without it the broker runs as a single node. |
+| `--cluster-listen` | `VAYUMQ_CLUSTER_LISTEN` |  | Address to bind for cluster traffic when it differs from this node's `--peers` entry (that entry is what the other nodes dial), e.g. 0.0.0.0:9193 behind NAT or a proxy (Kafka: listeners vs advertised.listeners for the controller). |
 | `--join` | `VAYUMQ_JOIN` |  | Join a running cluster instead of forming one: start with an empty `--data-dir`, then run `vayu cluster add-node ID HOST:PORT` against the cluster (Kafka: a controller formatted with `--no-initial-controllers`, then kafka-metadata-quorum.sh add-controller). |
 | `--default-replication-factor` | `VAYUMQ_DEFAULT_REPLICATION_FACTOR` |  | Replication factor of topics created without one (default: 3, or the node count if smaller). |
 | `--cluster-ssl-cert` | `VAYUMQ_CLUSTER_SSL_CERT` |  | Certificate (PEM) this node shows the other nodes. With `--cluster-ssl-key` and `--cluster-ssl-ca`, node-to-node traffic is mutual TLS (default: `--ssl-cert`/`--ssl-key`/`--ssl-ca` when all three are given). Each node's certificate needs its `--peers` host name or IP (subjectAltName) and both serverAuth and clientAuth key usage. |

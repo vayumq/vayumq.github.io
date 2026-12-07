@@ -10,8 +10,8 @@ npm run build    # static site in dist/
 ```
 
 - Pages: `src/content/docs/` (one `.mdx` file per page; the sidebar is in `astro.config.mjs`).
-- Images: `public/diagrams/` and `public/proof/` are copies of `docs/diagrams/*.png` and
-  `docs/proof/*.png` from the main repo; copy them again when those change.
+- Images: `public/diagrams/` holds copies of `docs/diagrams/*.png` from the main repo; copy them
+  again when those change. `src/proof/*.txt` is test output from `docs/proof/raw/` there.
 - Every push to `main` is published to GitHub Pages by `.github/workflows/deploy.yml`.
   For a custom domain, add it in Settings > Pages and set `site` in `astro.config.mjs`.
 

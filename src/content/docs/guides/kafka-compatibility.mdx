@@ -9,7 +9,7 @@ VayuMQ targets **Kafka 4.x clients** (the KRaft era). It only advertises an API 
 
 ## Supported APIs
 
-This table is generated from the `SUPPORTED` tables in the code (`src/server.rs`, `src/group.rs`, `src/share.rs`, `src/txn.rs`, `src/admin.rs`, `src/cluster/`, `src/auth/`): **57 APIs**.
+This table is generated from the `SUPPORTED` tables in the code (`src/server.rs`, `src/group.rs`, `src/share.rs`, `src/txn.rs`, `src/admin.rs`, `src/cluster/`, `src/auth/`): **60 APIs**.
 
 | API | Versions | Area |
 |---|---|---|
@@ -26,9 +26,12 @@ This table is generated from the `SUPPORTED` tables in the code (`src/server.rs`
 | DeleteRecords | 0–2 | Core |
 | DescribeConfigs | 1–4 | Core |
 | IncrementalAlterConfigs | 0–1 | Core |
+| AlterConfigs | 0–2 | Core |
 | DescribeCluster | 0–2 | Core |
 | DescribeLogDirs | 1–4 | Core |
+| AlterReplicaLogDirs | 1–2 | Core |
 | DescribeClientQuotas | 0–1 | Core |
+| AlterClientQuotas | 0–1 | Core |
 | FindCoordinator | 0–6 | Consumer groups (classic and KIP-848) |
 | JoinGroup | 0–9 | Consumer groups (classic and KIP-848) |
 | SyncGroup | 0–5 | Consumer groups (classic and KIP-848) |
@@ -85,7 +88,7 @@ Produce validation follows Kafka 4.x's `LogValidator` checks in Kafka's order an
 | Go `franz-go` | 1.22.3 | PASS | PASS | PASS | PASS | PASS | – |
 | Node.js `kafkajs` | 2.2.4 | PASS | PASS | PASS | PASS | PASS | – |
 
-Last run: 2026-11-28, **25/25 scenarios pass**, plus the perf test. The screenshot and the scenario list are on [Testing & proof](/internals/testing/#client-compatibility).
+Last run: 2026-11-28, **25/25 scenarios pass**, plus the perf test. The output and the scenario list are on [Testing & proof](/internals/testing/#client-compatibility).
 
 Also verified by hand while writing these docs: `kafka-topics.sh --create --config ...`, `kafka-configs.sh --describe`, `kafka-consumer-groups.sh --describe`, console producer/consumer over `SASL_SSL` with SCRAM-SHA-512, and a Kafka Connect worker in distributed mode.
 
@@ -95,15 +98,15 @@ Also verified by hand while writing these docs: `kafka-topics.sh --create --conf
 These are not supported today. A client that needs them gets an error or a documented fallback, never silent misbehaviour.
 </Aside>
 
-- **Admin APIs:** the old `AlterConfigs` (tools use `IncrementalAlterConfigs`), `AlterClientQuotas`, `AlterReplicaLogDirs`, delegation tokens, `UpdateFeatures` and Kafka Streams groups (KIP-1071) are not implemented yet.
+- **Admin APIs:** delegation tokens, `UpdateFeatures` and Kafka Streams groups (KIP-1071) are not implemented yet.
 - **Fetch sessions (KIP-227):** not implemented; clients send full fetch requests, which works but costs more bytes per request.
-- **Quotas:** `DescribeClientQuotas` answers that there are none; quotas are not enforced.
+- **Quotas:** `producer_byte_rate` and `consumer_byte_rate` are enforced (per user and/or client id, with defaults, in Kafka's precedence); `request_percentage`, `controller_mutation_rate` and IP connection-rate quotas are not supported yet.
 - **Old clients:** Produce below v3, Fetch below v4 and message formats older than v2 (pre-0.11 clients) are not supported.
 - **Older SASL handshake:** `SaslHandshake` v0 (raw tokens, pre-KIP-152) is not supported.
 - **Topic configs:** only the configs in the [configuration reference](/reference/configuration/#topic-configs) are accepted; any other is rejected with `INVALID_CONFIG`.
 - **Share groups:** ShareFetch/ShareAcknowledge v2 (`RENEW`, KIP-1222), share-group lag in `DescribeShareGroupOffsets` v1 and the dead-letter queue (KIP-1191) are not supported yet; clients fall back to v1/v0.
 - **Transactions:** `ListTransactions` v2 (transactional id regex) is not supported; `__transaction_state` has one partition.
 - **Consumer groups:** no per-group config overrides, no pluggable or rack-aware assignors.
-- **Replication:** every node is a Raft voter; one log dir per broker; no eligible leader replicas (KIP-966).
+- **Replication:** every node is a Raft voter; one log dir per broker (`AlterReplicaLogDirs` accepts only that dir); no eligible leader replicas (KIP-966).
 
 The full, current lists live next to each design: [transactions](https://github.com/vayumq/vayumq/blob/main/docs/transactions.md), [share groups](https://github.com/vayumq/vayumq/blob/main/docs/share-groups.md), [consumer groups](https://github.com/vayumq/vayumq/blob/main/docs/consumer-groups.md) and [replication](https://github.com/vayumq/vayumq/blob/main/docs/replication.md).

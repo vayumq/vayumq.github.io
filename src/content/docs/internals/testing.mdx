@@ -1,25 +1,25 @@
 ---
 title: Testing & proof
-description: Screenshots of real test runs backing each claim, and how to rerun every one of them.
+description: Real output of the test runs backing each claim, and how to rerun every one of them.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import Proof from '../../../components/Proof.astro';
 
-**Proof, not promises.** Every claim on this site maps to a test anyone can rerun. The screenshots below are the real output of runs on **2026-11-28** on a laptop (ASUS Vivobook X1504ZA, Intel Core i3-1215U, 6 cores / 8 threads, 15 GiB RAM, NVMe SSD, Linux 7.0) that was also running other jobs. Nothing was edited: `docs/proof/raw/` holds the captured output and `docs/proof/render.py` turns it into these images.
+Every claim on this site maps to a test anyone can rerun. The output below is copied unedited from real runs (only colour codes and client reconnect logs are left out); the full captures are in [`docs/proof/raw/`](https://github.com/vayumq/vayumq/tree/main/docs/proof/raw).
 
 <Diagram name="09-how-we-prove-it" alt="Testing pyramid: unit tests, fuzzing, client compatibility, crash test, Kafka Connect, benchmarks" />
 
 ## Unit and integration tests
 
-57 tests: storage (segments, sparse index, retention, checkpointed recovery), idempotent producers, Kafka produce-validation rules, compaction (including a crash at every step of the segment swap), the group state machine and durable offsets, SCRAM (RFC 7677 test vector), ACL matching, TLS principal names, the scheduler (restart and crash never lose or duplicate), the MCP server and the console's safety checks. Three of them are the fuzz tests below.
+244 unit tests: storage (segments, sparse index, retention, checkpointed recovery), idempotent producers, Kafka produce-validation rules, compaction (including a crash at every step of the segment swap), the group state machine and durable offsets, SCRAM (RFC 7677 test vector), ACL matching, TLS principal names, the scheduler (restart and crash never lose or duplicate), the MCP server and the console's safety checks. The 3 fuzz tests below run separately.
 
 ```sh
 cargo test --release
 ```
 
-<Proof name="cargo-test" alt="Terminal: cargo test --release, 54 unit tests and 3 fuzz tests pass" caption="54 + 3 passed, 0 failed. Total 4m50s, of which most is compiling the release test build." />
+<Proof name="cargo-test" alt="cargo test --release output: 244 unit tests and 3 fuzz tests pass" caption="244 unit tests and 3 fuzz tests pass." />
 
 ## Protocol fuzzing
 
@@ -30,7 +30,7 @@ cargo test --release --test fuzz -- --nocapture
 FUZZ_SEED=123 FUZZ_CASES=100000 cargo test --release --test fuzz -- --nocapture   # longer, reproducible
 ```
 
-<Proof name="fuzz" alt="Terminal: fuzz run, 20000 TCP cases and 5000 SASL cases, PASS" caption="20,000 TCP cases in 19 s and 5,000 SASL cases in 30 s: PASS. All 170 seed requests answered the same way after fuzzing." />
+<Proof name="fuzz" alt="Terminal: fuzz run, 20000 TCP cases and 5000 SASL cases, PASS" caption="20,000 TCP cases in 19 s and 5,000 SASL cases in 30 s: PASS. Afterwards, the 170 recorded client requests are replayed to check the broker still answers." />
 
 ## Client compatibility
 
@@ -70,7 +70,7 @@ BOOTSTRAP=localhost:9092 docs/proof/connect.sh
 
 ## Benchmark run
 
-<Proof name="bench" alt="Terminal: vayu bench results" caption="PRELIMINARY: one run on a busy laptop. See the benchmarks page before reading anything into these numbers." />
+<Proof name="bench" alt="Terminal: vayu bench results" caption="Preliminary: see the benchmarks page before reading anything into these numbers." />
 
 ## Rerun everything
 
@@ -80,5 +80,4 @@ cargo test --release                       # unit + fuzz
 compat/run.sh                              # client matrix (needs Docker)
 KILLS=5 tests/crash.sh                     # crash test (needs Docker)
 BOOTSTRAP=localhost:9092 docs/proof/connect.sh   # Kafka Connect (needs Docker and a running broker)
-python3 docs/proof/render.py               # re-render the screenshots from docs/proof/raw/
 ```

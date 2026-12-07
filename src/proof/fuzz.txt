@@ -1,0 +1,16 @@
+$ cargo test --release --test fuzz -- --nocapture
+running 3 tests
+fuzz: seed 493898062, cases 0..20000, 170 seed requests, broker pid 2894063, log /tmp/vayumq-fuzz-2894056/broker.log
+fuzz_sasl: seed 498805441, cases 5000, broker pid 2894110, log /tmp/vayumq-sasl-2894056/broker.log
+test known_crashers ... ok
+fuzz: 20000 cases in 19.0s, by kind {"mutated": 6147, "oversized-length": 2041, "pipeline": 1941, "random-frame": 1973, "random-stream": 1964, "splice": 1992, "truncated-body": 1925, "truncated-wire": 2017}
+fuzz: broker sockets 4 -> 8, RSS 10436 -> 116160 KiB, threads 9 -> 12
+fuzz: replayed 170 real client requests, 132 answered
+fuzz: PASS
+test fuzz_tcp ... ok
+fuzz_sasl: 5000 cases in 30.1s
+fuzz_sasl: broker sockets 5, RSS 15172 KiB
+fuzz_sasl: PASS
+test fuzz_sasl ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.39s
