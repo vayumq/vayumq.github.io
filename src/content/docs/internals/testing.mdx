@@ -68,6 +68,17 @@ BOOTSTRAP=localhost:9092 docs/proof/connect.sh
 
 <Proof name="connect" alt="Terminal: Kafka Connect proof, PASS 600 lines" />
 
+## Jepsen
+
+`tests/jepsen/run.sh` runs [Jepsen's Kafka test suite](https://github.com/jepsen-io/redpanda) against 5 VayuMQ nodes in Docker, with the official Java client and the suite's safe settings (acks=all, idempotent producers, read_committed, replication factor 3). This is Jepsen's test suite run by us, not an independent Jepsen analysis.
+
+- **Queue workload: valid in 11 of 11 configurations.** Network partitions (including majority rings), kill -9, SIGSTOP pauses, faults every 5 s, every node killed at once, transactions, subscribe, crashing clients, runs of 5 to 10 minutes. No acknowledged message was lost, duplicated or reordered.
+- **list-append found a real bug, now fixed.** Right after a leader change, ListOffsets could return an end offset older than acknowledged writes. Kafka refuses that case with OFFSET_NOT_AVAILABLE (KIP-207); VayuMQ now does too.
+- **One stale read remains, as in Kafka.** A leader that had been paused served one read from its old state 40 ms after resuming, before it learned it had been replaced. Kafka has no leader leases either. No acknowledged write was lost.
+- **abort** fails for every Kafka-compatible broker: the suite's client never rewinds its consumer after an abort.
+
+Full table: [`tests/jepsen/README.md`](https://github.com/vayumq/vayumq/blob/main/tests/jepsen/README.md). Clock faults are not run yet (the containers share one clock).
+
 ## Benchmark run
 
 <Proof name="bench" alt="Terminal: vayu bench results" caption="Preliminary: see the benchmarks page before reading anything into these numbers." />
@@ -79,5 +90,6 @@ cargo build --release
 cargo test --release                       # unit + fuzz
 compat/run.sh                              # client matrix (needs Docker)
 KILLS=5 tests/crash.sh                     # crash test (needs Docker)
+tests/jepsen/run.sh -s --nemesis partition,kill,pause --time-limit 300   # Jepsen (needs Docker, 3 GB RAM)
 BOOTSTRAP=localhost:9092 docs/proof/connect.sh   # Kafka Connect (needs Docker and a running broker)
 ```

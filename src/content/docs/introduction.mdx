@@ -33,7 +33,7 @@ VayuMQ starts from the other end:
 ## Current status
 
 <Aside type="caution" title="Early release">
-Every acknowledged write is fsynced to disk and survives `kill -9`. Replication across 3+ nodes is new: proven by kill -9 failover tests, not yet by network-partition or Jepsen-style testing. Transactions are not supported yet. See the [roadmap](/project/roadmap/) and the [known gaps](/guides/kafka-compatibility/#known-gaps).
+Every acknowledged write is fsynced to disk and survives `kill -9`. Replication across 3+ nodes is new: tested with kill -9 failover, network partitions and Jepsen's Kafka test suite (run by us, not an independent Jepsen analysis). See the [roadmap](/project/roadmap/) and the [known gaps](/guides/kafka-compatibility/#known-gaps).
 </Aside>
 
 What works today: produce and fetch with idempotent producers, consumer groups with durable offsets, admin APIs, retention, log compaction, TLS, SASL (PLAIN, SCRAM-SHA-256/512), ACLs, scheduled topics, built-in Postgres CDC, 3-node replication with automatic failover, the MCP server, the web console and Prometheus metrics.
