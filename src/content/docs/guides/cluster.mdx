@@ -121,6 +121,29 @@ When the disk has less than `--min-free-disk-bytes` free (default 256 MiB), writ
 `KAFKA_STORAGE_ERROR`, which clients retry, until space frees up. Nothing is corrupted and no
 restart is needed.
 
+## Racks and availability zones
+
+Give each node its zone. New partitions then put their replicas in as many zones as there are:
+
+```sh
+vayu start --node-id 1 --broker-rack az1 ...   # likewise az2, az3 on the other nodes
+```
+
+To save cross-zone traffic, let consumers read from a replica in their own zone (KIP-392):
+start the nodes with `--replica-selector rack-aware` and set `client.rack=az2` in the consumer.
+If that replica fails, the consumer goes back to the leader by itself.
+
+## Restarts and repairs
+
+Stop a node with SIGTERM (`systemctl stop`, `kubectl delete pod`, Ctrl-C), not `kill -9`: it hands
+its partitions to other replicas first, so a rolling restart pauses each partition for about a
+second. Restart the controller last.
+
+If a node dies for good, `--auto-repair-after-secs 900` on every node makes the controller give
+each of its partitions a new replica on a live node once it has been down 15 minutes, without
+anyone running `kafka-reassign-partitions.sh`. If the node comes back later, it is no longer a
+replica of those partitions and drops their data. Off by default.
+
 ## What happens when a node dies
 
 1. The node stops heartbeating. After 5 s the controller fences it.
@@ -139,6 +162,9 @@ of being acknowledged by one node. That is `min.insync.replicas=2` doing its job
 tests/cluster.sh     # 3 local nodes, RF=3, acks=all, replicas byte-identical
 tests/failover.sh    # 10 x kill -9 of the leader under load: acked = found, 0 lost, 0 duplicated
 tests/cluster-ops.sh # add a node, move partitions with kill -9 mid-move, remove a node: 0 lost
+tests/rack.sh        # replicas in both zones; a zone-2 consumer reads from zone 2
+tests/controlled-shutdown.sh  # SIGTERM each node under load: about a second of pause, 0 lost
+tests/auto-repair.sh # a node left down: full replicas again without manual steps, 0 lost
 ```
 
 The console (`--console`) Brokers page shows every node, which one is the controller, its

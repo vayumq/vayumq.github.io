@@ -18,6 +18,7 @@ Every flag can also be set with the environment variable next to it; a flag on t
 | `--advertised-host` | `VAYUMQ_ADVERTISED_HOST` | `localhost` | Host name clients are told to connect to. |
 | `--advertised-port` | `VAYUMQ_ADVERTISED_PORT` | the listen port | Port clients are told to connect to. Set it when a container maps the port (`-p 9393:9092` needs `9393`). With several listeners it applies to the first; the others advertise their own port. |
 | `--default-partitions` | `VAYUMQ_DEFAULT_PARTITIONS` | `1` | Partitions for auto-created topics and for CreateTopics without a count. |
+| `--queued-max-request-bytes` | `VAYUMQ_QUEUED_MAX_REQUEST_BYTES` | `536870912` (512 MiB) | Bytes of client requests held in memory at once over all connections; beyond it the broker reads no more requests until replies go out (Kafka `queued.max.request.bytes`). Minimum 100 MiB. Startup warns when memory is under twice this. |
 
 ### TLS
 
@@ -67,6 +68,9 @@ See the [cluster guide](/guides/cluster/).
 | `--auto-leader-rebalance-enable` | `VAYUMQ_AUTO_LEADER_REBALANCE_ENABLE` | `true` | Move partition leadership back to each partition's preferred (first) replica when it drifted (Kafka auto.leader.rebalance.enable). |
 | `--leader-imbalance-check-interval-seconds` | `VAYUMQ_LEADER_IMBALANCE_CHECK_INTERVAL_SECONDS` | `300` | How often the controller checks leader balance (Kafka leader.imbalance.check.interval.seconds). |
 | `--leader-imbalance-per-broker-percentage` | `VAYUMQ_LEADER_IMBALANCE_PER_BROKER_PERCENTAGE` | `10` | Rebalance a broker's partitions once more than this percentage of those it should lead are led elsewhere (Kafka leader.imbalance.per.broker.percentage). |
+| `--broker-rack` | `VAYUMQ_BROKER_RACK` |  | This node's rack or availability zone (Kafka `broker.rack`). New partitions spread their replicas over as many racks as there are; Metadata and DescribeCluster report it. |
+| `--replica-selector` | `VAYUMQ_REPLICA_SELECTOR` | `leader` | Which replica consumers read from (Kafka `replica.selector.class`): `leader`, or `rack-aware` to send a consumer that sets `client.rack` to an in-sync replica in its rack (KIP-392). |
+| `--auto-repair-after-secs` | `VAYUMQ_AUTO_REPAIR_AFTER_SECS` | `0` (off) | Once a node has been down this long, the controller gives each of its partitions a new replica on a live node (another rack first, then the least loaded), so they get back to their replication factor. 900 is a good value: longer than a planned restart. |
 
 ### Groups, transactions and disk
 
