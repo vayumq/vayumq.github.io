@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Copyright (c) 2026 VayuMQ authors */
+/* Copyright (c) 2026 Cubiconix Technologies Private Limited */
 // VayuMQ console. Preact + htm, no build step: this file is served as-is from the binary.
 import { h, render } from "./vendor/preact.mjs";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "./vendor/hooks.mjs";
