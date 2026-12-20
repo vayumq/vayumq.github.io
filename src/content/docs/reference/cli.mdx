@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Every vayu subcommand and flag, from vayu --help (v0.1.0).
+description: Every vayu subcommand and flag, from vayu --help (v0.4.0).
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -16,8 +16,11 @@ Commands:
   produce  Send lines from stdin to a topic, one record per line
   consume  Print records of a topic to stdout
   mcp      MCP server on stdio so AI agents can use topics (read-only unless --allow-writes)
+  console  Web console for any Kafka-compatible cluster (Apache Kafka, Redpanda, VayuMQ)
   bench    Load-test any Kafka-compatible broker: throughput and latency percentiles
+  cluster  Cluster operations: status, add a node, decommission a node
   user     Add, list and delete SASL/SCRAM users
+  cdc      Stream database changes (Postgres CDC) into topics, built into the broker
   acl      Add, list and remove ACLs (like kafka-acls.sh)
   version  Print the version
 ```
@@ -132,6 +135,30 @@ With `--throughput -1` the producer keeps its buffer full, so latency mostly mea
 
 `vayu mcp [--allow-writes]` runs an MCP server on stdio. See [MCP server](/guides/mcp/).
 
+## vayu console
+
+`vayu console -b [NAME=]host:port` runs the web console on its own for any Kafka-compatible cluster; give `-b` once per cluster. See [web console](/guides/console/).
+
+## vayu cluster
+
+| Command | What it does |
+|---|---|
+| `vayu cluster status` | The controller, the quorum's voters and learners with their log ends, the brokers and any partition being reassigned |
+| `vayu cluster add-node` | Add a node that was started with `--join`: its id and internal (`--peers`) address |
+| `vayu cluster remove-node` | Decommission a node: move its replicas to the other brokers, then remove it from the quorum |
+
+See [cluster](/guides/cluster/#add-remove-and-rebalance-nodes).
+
+## vayu cdc
+
+| Command | What it does |
+|---|---|
+| `vayu cdc add` | Stream changes of database tables into topics `<prefix>.<schema>.<table>` |
+| `vayu cdc list` | List connectors and their status |
+| `vayu cdc remove` | Stop a connector and drop its replication slot and publication (topics are kept) |
+
+Postgres only for now. Details: [docs/cdc.md](https://github.com/vayumq/vayumq/blob/main/docs/cdc.md).
+
 ## vayu user
 
 SASL/SCRAM users. Passwords come from `VAYU_USER_PASSWORD` or stdin, never a flag.
@@ -185,5 +212,5 @@ vayu version
 ```
 
 ```text
-vayu 0.1.0
+vayu 0.4.0
 ```
