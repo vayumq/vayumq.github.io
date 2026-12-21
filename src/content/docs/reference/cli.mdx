@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Every vayu subcommand and flag, from vayu --help (v0.4.0).
+description: Every vayu subcommand and flag, from vayu --help (0.5, on main).
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -16,12 +16,12 @@ Commands:
   produce  Send lines from stdin to a topic, one record per line
   consume  Print records of a topic to stdout
   mcp      MCP server on stdio so AI agents can use topics (read-only unless --allow-writes)
-  console  Web console for any Kafka-compatible cluster (Apache Kafka, Redpanda, VayuMQ)
   bench    Load-test any Kafka-compatible broker: throughput and latency percentiles
-  cluster  Cluster operations: status, add a node, decommission a node
+  console  Web console for any Kafka-compatible cluster (Apache Kafka, Redpanda, VayuMQ)
   user     Add, list and delete SASL/SCRAM users
-  cdc      Stream database changes (Postgres CDC) into topics, built into the broker
+  cluster  Show cluster status, manage maintenance and add, remove or retain a node
   acl      Add, list and remove ACLs (like kafka-acls.sh)
+  cdc      Stream database changes (Postgres CDC) into topics, built into the broker
   version  Print the version
 ```
 
@@ -143,11 +143,15 @@ With `--throughput -1` the producer keeps its buffer full, so latency mostly mea
 
 | Command | What it does |
 |---|---|
-| `vayu cluster status` | The controller, the quorum's voters and learners with their log ends, the brokers and any partition being reassigned |
-| `vayu cluster add-node` | Add a node that was started with `--join`: its id and internal (`--peers`) address |
-| `vayu cluster remove-node` | Decommission a node: move its replicas to the other brokers, then remove it from the quorum |
+| `vayu cluster status` | The controller, the quorum's voters and learners with their log ends, the brokers with their maintenance state, drain rates and active reassignments |
+| `vayu cluster add-node <ID> <ADDR>` | Add a node that was started with `--join`: its id and internal (`--peers`) address |
+| `vayu cluster remove-node <ID>` | Decommission a node: move its replicas to the other brokers, then remove it from the quorum. `--throttle` (bytes/s per broker), `--timeout-secs` (default 3600; run again to continue) |
+| `vayu cluster cancel-remove <ID>` | New in 0.5. Cancel the moves off a node and clear its drain throttle. Completed moves stay in place |
+| `vayu cluster maintenance on\|off <ID>` | New in 0.5. `on` moves every leadership off the node and waits for zero leaders; `off` lets it take preferred leadership again |
+| `vayu cluster recover --dead <IDS>` | New in 0.5. Brokers lost for good (disk gone): give their partitions live replicas, then remove them. `--dry-run` prints the plan; `--yes` skips the prompt. A partition that kept no in-sync replica can lose acknowledged records |
+| `vayu cluster force-quorum --data-dir <DIR> --node-id <ID> --voters <IDS>` | New in 0.5. Offline, on a stopped node, when the cluster lost a majority of its voters for good: make the survivors the whole quorum. Run it on the most up-to-date survivor |
 
-See [cluster](/guides/cluster/#add-remove-and-rebalance-nodes).
+See [cluster](/guides/cluster/#add-remove-and-rebalance-nodes) and [recovering from lost nodes](/guides/cluster/#recover-from-lost-nodes).
 
 ## vayu cdc
 
@@ -157,7 +161,7 @@ See [cluster](/guides/cluster/#add-remove-and-rebalance-nodes).
 | `vayu cdc list` | List connectors and their status |
 | `vayu cdc remove` | Stop a connector and drop its replication slot and publication (topics are kept) |
 
-Postgres only for now. Details: [docs/cdc.md](https://github.com/vayumq/vayumq/blob/main/docs/cdc.md).
+Postgres only for now. Details: [CDC](/guides/cdc/).
 
 ## vayu user
 
@@ -214,3 +218,5 @@ vayu version
 ```text
 vayu 0.4.0
 ```
+
+(main reports 0.4.0 until 0.5.0 is tagged.)

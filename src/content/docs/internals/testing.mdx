@@ -13,13 +13,12 @@ Every claim on this site maps to a test anyone can rerun. The output below is co
 
 ## Unit and integration tests
 
-244 unit tests: storage (segments, sparse index, retention, checkpointed recovery), idempotent producers, Kafka produce-validation rules, compaction (including a crash at every step of the segment swap), the group state machine and durable offsets, SCRAM (RFC 7677 test vector), ACL matching, TLS principal names, the scheduler (restart and crash never lose or duplicate), the MCP server and the console's safety checks. The 3 fuzz tests below run separately.
+409 unit tests: storage (segments, sparse index, retention, checkpointed recovery), idempotent producers, Kafka produce-validation rules, compaction (including a crash at every step of the segment swap), the group state machine and durable offsets, SCRAM (RFC 7677 test vector), ACL matching, TLS principal names, the scheduler (restart and crash never lose or duplicate), the MCP server and the console's safety checks, replication and cluster metadata, transactions, share groups and the Schema Registry's compatibility rules. The 3 fuzz tests below run separately.
 
 ```sh
 cargo test --release
 ```
 
-<Proof name="cargo-test" alt="cargo test --release output: 244 unit tests and 3 fuzz tests pass" caption="244 unit tests and 3 fuzz tests pass." />
 
 ## Protocol fuzzing
 
@@ -70,7 +69,24 @@ BOOTSTRAP=localhost:9092 docs/proof/connect.sh
 
 ## Jepsen
 
-`tests/jepsen/run.sh` runs [Jepsen's Kafka test suite](https://github.com/jepsen-io/redpanda) against 5 nodes in Docker with network splits, kills and pauses. Valid in 11 of 11 runs: no acked message lost, duplicated or reordered. It also found one bug, now fixed. [Details](https://github.com/vayumq/vayumq/blob/main/tests/jepsen/README.md).
+`tests/jepsen/run.sh` runs [Jepsen's Kafka test suite](https://github.com/jepsen-io/redpanda) against 5 nodes in Docker with network splits, kills and pauses. On 0.2, valid in 11 of 11 queue and transaction runs: no acked message lost, duplicated or reordered. On 0.3, the queue, transaction and list-append (strict serializable) workloads are valid. The runs found two real bugs, both fixed: a stale ListOffsets right after a leader change, and a stale read after a restart in the same leader epoch (fixed with leader leases). [Details](https://github.com/vayumq/vayumq/blob/main/tests/jepsen/README.md).
+
+## Integration scripts
+
+Each script in `tests/` starts real `vayu` processes (1 to 5 nodes), drives them with real Kafka clients, kills things and checks every acknowledged record. All exit non-zero on failure.
+
+| Area | Scripts |
+|---|---|
+| Durability | `crash.sh` (kill -9 a single node), `failover.sh`, `partition.sh` (network splits), `disk-guard.sh`, `disk-loss.sh` |
+| Cluster operations | `cluster.sh`, `cluster-create.sh`, `cluster-ops.sh`, `cli-failover.sh`, `controlled-shutdown.sh`, `maintenance.sh`, `cancel-remove.sh`, `auto-repair.sh`, `majority-loss.sh`, `rack.sh`, `upgrade.sh` (rolling upgrade and rollback) |
+| Security | `cluster-tls.sh`, `cluster-security.sh`, `acl-quota.sh`, `quotas.sh`, `audit-cluster.sh` |
+| Kafka features | `transactions.sh`, `streams-eos.sh` (Kafka Streams exactly-once), `consumer-protocol.sh` (KIP-848), `share-groups.sh` and `share-backoff.sh` (queues under kill -9), `delete-records.sh`, `alter-configs.sh` |
+| Built-in services | `schedule-cluster.sh`, `cdc-cluster.sh`, `schema-registry.sh`, `http-proxy.sh`, `console-schemas.sh`, `mcp.sh`, `mcp-cluster.sh`, `metrics.sh` |
+| Ecosystem | `connect-mm2.sh` (Kafka Connect and MirrorMaker 2 between two clusters) |
+
+```sh
+tests/share-groups.sh     # any one of them; most need Docker for the Kafka clients
+```
 
 ## Benchmark run
 

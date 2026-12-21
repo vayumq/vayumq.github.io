@@ -33,7 +33,7 @@ export default defineConfig({
         { label: 'Get started', items: ['introduction', 'quickstart', 'concepts'] },
         {
           label: 'Guides',
-          items: ['guides/kafka-compatibility', 'guides/cluster', 'guides/security', 'guides/scheduled-topics', 'guides/compaction-connect', 'guides/mcp', 'guides/console'],
+          items: ['guides/kafka-compatibility', 'guides/cluster', 'guides/security', 'guides/transactions', 'guides/share-groups', 'guides/scheduled-topics', 'guides/cdc', 'guides/schema-registry', 'guides/http-proxy', 'guides/compaction-connect', 'guides/mcp', 'guides/console'],
         },
         { label: 'Reference', items: ['reference/configuration', 'reference/cli'] },
         { label: 'Internals', items: ['internals/architecture', 'internals/testing', 'internals/benchmarks'] },

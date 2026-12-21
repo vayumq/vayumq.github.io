@@ -11,8 +11,8 @@ partition is copied to three nodes. With the defaults, a write acknowledged with
 disk on at least two nodes, and the cluster keeps working when any one node is lost.
 
 <Aside type="caution">
-Replication is new. It is proven by the kill -9 tests below, but it has not had wide use yet.
-Scheduled topics and built-in CDC are not available in cluster mode yet. Read
+Replication is proven by the kill -9, network-partition and Jepsen tests below, but it has not had
+wide use yet. Scheduled topics, built-in CDC and share groups all work in cluster mode. Read
 [what is not done yet](https://github.com/vayumq/vayumq/blob/main/docs/replication.md#not-done-yet-honest-list).
 </Aside>
 
@@ -117,9 +117,63 @@ vayu cluster remove-node 1 -b host2:9092 --throttle 50000000
 
 It refuses to remove the last node, or one whose removal would lose the quorum.
 
+Changed your mind during a drain, or pressed Ctrl-C? `vayu cluster cancel-remove 1 -b host2:9092`
+stops the moves off node 1 and clears its throttle (new in 0.5). The node stays a voter and a broker; replicas
+that already moved stay where they are.
+
 When the disk has less than `--min-free-disk-bytes` free (default 256 MiB), writes get
 `KAFKA_STORAGE_ERROR`, which clients retry, until space frees up. Nothing is corrupted and no
 restart is needed.
+
+## Maintenance mode
+
+*New in 0.5 (on main; released with 0.5.0).*
+
+For a planned restart (kernel patch, disk swap), move leadership off a node first. Its replicas
+and quorum membership stay in place:
+
+```sh
+vayu cluster maintenance on 2 -b host1:9092    # waits (--timeout, default 60 s) for zero leaders
+# restart node 2, wait for its replicas to catch up
+vayu cluster maintenance off 2 -b host1:9092
+```
+
+One node at a time. Entry is refused unless every partition on the node has another in-sync
+replica to lead and the other voters keep a live majority. A node in maintenance gets no new
+replicas and never leads. The Brokers page and the `vayu_broker_maintenance` gauge show the state.
+
+## Recover from lost nodes
+
+*New in 0.5 (on main; released with 0.5.0).*
+
+For nodes that are gone for good (disk and all). A node that only restarts, or comes back with
+an empty disk under the same id, needs neither command: start it and run `vayu cluster add-node`.
+
+**A minority of the nodes is lost** (for example 2 of 5). The controller still works:
+
+```sh
+vayu cluster recover --dead 2,3 --dry-run   # what happens to each partition
+vayu cluster recover --dead 2,3             # asks before anything can lose records
+```
+
+Partitions that still have an in-sync replica keep their leader and data and get new replicas on
+the live nodes: nothing is lost. A partition whose in-sync replicas were all on the lost nodes
+elects an out-of-sync survivor (unclean), or starts empty if no replica survived; the dry run lists
+these first. The lost nodes are then removed from the cluster.
+
+**A majority is lost** (for example 2 of 3). The survivors can no longer agree on anything, so
+on the survivor with the most recent metadata:
+
+```sh
+# stop node 1, then:
+vayu cluster force-quorum --data-dir /var/lib/vayu --node-id 1 --voters 1
+# start node 1 as before; it becomes the controller
+vayu cluster recover --dead 2,3
+# add new nodes with --join and vayu cluster add-node
+```
+
+Metadata changes that only the lost nodes had committed (a topic created in the last moments)
+are lost. **Never start a lost node with its old data**: empty its data directory and add it again.
 
 ## Racks and availability zones
 
@@ -165,6 +219,10 @@ tests/cluster-ops.sh # add a node, move partitions with kill -9 mid-move, remove
 tests/rack.sh        # replicas in both zones; a zone-2 consumer reads from zone 2
 tests/controlled-shutdown.sh  # SIGTERM each node under load: about a second of pause, 0 lost
 tests/auto-repair.sh # a node left down: full replicas again without manual steps, 0 lost
+tests/maintenance.sh # leaders move off a node in maintenance and come back after
+tests/cancel-remove.sh  # cancel a decommission mid-drain: the node keeps serving
+tests/disk-loss.sh   # a node comes back with an empty disk: it refetches, 0 lost
+tests/majority-loss.sh  # 5 nodes: recover from 2 lost, then force-quorum after 3 lost
 ```
 
 The console (`--console`) Brokers page shows every node, which one is the controller, its

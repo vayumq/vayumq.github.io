@@ -5,7 +5,7 @@ description: Every vayu start flag and environment variable, client connection s
 
 import { Aside } from '@astrojs/starlight/components';
 
-Every flag can also be set with the environment variable next to it; a flag on the command line wins. Taken from `src/main.rs` and `vayu start --help` (v0.1.0).
+Every flag can also be set with the environment variable next to it; a flag on the command line wins. Taken from `src/main.rs` and `vayu start --help` (0.5, on main).
 
 ## Broker: `vayu start`
 
@@ -28,6 +28,7 @@ Every flag can also be set with the environment variable next to it; a flag on t
 | `--ssl-key` | `VAYUMQ_SSL_KEY` | | Private key (PEM: PKCS#8, PKCS#1 or SEC1). |
 | `--ssl-ca` | `VAYUMQ_SSL_CA` | | CA (PEM) that signs client certificates, for `--ssl-client-auth`. |
 | `--ssl-client-auth` | `VAYUMQ_SSL_CLIENT_AUTH` | `none` | `none`, `requested` or `required` (Kafka `ssl.client.auth`). On `SSL` listeners the certificate's subject DN becomes the principal, e.g. `User:CN=alice,O=Acme`. |
+| `--ssl-principal-mapping-rules` | `VAYUMQ_SSL_PRINCIPAL_MAPPING_RULES` | `DEFAULT` | New in 0.5. Rewrite certificate DNs into principal names, for clients and cluster peers (Kafka `ssl.principal.mapping.rules`), e.g. `RULE:^CN=(.*?),.*$/$1/L,DEFAULT`. |
 
 ### SASL and ACLs
 
@@ -38,6 +39,19 @@ Every flag can also be set with the environment variable next to it; a flag on t
 | `--super-users` | `VAYUMQ_SUPER_USERS` | | Principals that bypass ACLs, semicolon-separated, e.g. `User:admin`. |
 | `--allow-everyone-if-no-acl-found` | `VAYUMQ_ALLOW_EVERYONE_IF_NO_ACL_FOUND` | off | Allow an action on a resource that has no ACLs at all. |
 | `--connections-max-reauth-ms` | `VAYUMQ_CONNECTIONS_MAX_REAUTH_MS` | `0` | SASL session lifetime; clients must re-authenticate before it ends (KIP-368). `0` = never. |
+| `--oauthbearer-jwks-url` | `VAYUMQ_OAUTHBEARER_JWKS_URL` | | HTTPS JWKS URL that signs OAUTHBEARER tokens (Kafka `sasl.oauthbearer.jwks.endpoint.url`). Enables `OAUTHBEARER`. |
+| `--oauthbearer-jwks-refresh-ms` | `VAYUMQ_OAUTHBEARER_JWKS_REFRESH_MS` | `3600000` | JWKS refresh interval. |
+| `--oauthbearer-expected-issuer` | `VAYUMQ_OAUTHBEARER_EXPECTED_ISSUER` | | Required JWT `iss`. |
+| `--oauthbearer-expected-audience` | `VAYUMQ_OAUTHBEARER_EXPECTED_AUDIENCE` | | Accepted JWT audiences, comma-separated. |
+| `--oauthbearer-principal-claim` | `VAYUMQ_OAUTHBEARER_PRINCIPAL_CLAIM` | `sub` | JWT claim used as the principal. |
+| `--oauthbearer-clock-skew-seconds` | `VAYUMQ_OAUTHBEARER_CLOCK_SKEW_SECONDS` | `30` (`0` unsecured) | Allowed `iat`/`nbf` skew, 0 to 300. |
+| `--oauthbearer-allow-http-jwks` | `VAYUMQ_OAUTHBEARER_ALLOW_HTTP_JWKS` | off | Allow an HTTP JWKS URL on 127.0.0.1 or [::1] (local tests only). |
+| `--oauthbearer-allow-unsecured` | `VAYUMQ_OAUTHBEARER_ALLOW_UNSECURED` | off | Accept unsigned tokens instead of JWKS validation (local development only). |
+| `--max-connections` | `VAYUMQ_MAX_CONNECTIONS` | no limit | Most client connections at once (Kafka `max.connections`). |
+| `--max-connections-per-ip` | `VAYUMQ_MAX_CONNECTIONS_PER_IP` | no limit | Most connections from one IP (Kafka `max.connections.per.ip`). |
+| `--max-connections-per-ip-overrides` | `VAYUMQ_MAX_CONNECTIONS_PER_IP_OVERRIDES` | | Per-IP exceptions, e.g. `10.0.0.5:500,::1:0`. |
+| `--audit-log` | `VAYUMQ_AUDIT_LOG` | | Append broker audit events (logins, ACL denials, admin changes) as JSON lines to this file. |
+| `--audit-topic` | `VAYUMQ_AUDIT_TOPIC` | off | Also write audit events to the internal `__vayu_audit` topic. |
 
 ### Built-in services
 
@@ -50,6 +64,8 @@ Every flag can also be set with the environment variable next to it; a flag on t
 | `--mcp [ADDR]` | | off; `127.0.0.1:9093` if given without ADDR | MCP server (Streamable HTTP) at `http://ADDR/mcp`. Loopback addresses only. |
 | `--mcp-audit-log` | `VAYUMQ_MCP_AUDIT_LOG` |  | Append one JSON line per MCP tool call (who, tool, arguments without record data, outcome). |
 | `--mcp-allow-writes` | | off | Enable the MCP write tools (`create_topic`, `delete_topic`, `produce`). |
+| `--schema-registry [ADDR]` | `VAYUMQ_SCHEMA_REGISTRY` | off; `127.0.0.1:8081` if given without ADDR | New in 0.5. [Schema Registry](/guides/schema-registry/) (Confluent-compatible REST API) for Avro, Protobuf and JSON Schema. HTTP Basic with SASL users. A non-loopback ADDR needs `--ssl-cert`, `--ssl-key` and a login. |
+| `--http-proxy [ADDR]` | `VAYUMQ_HTTP_PROXY` | off; `127.0.0.1:8082` if given without ADDR | New in 0.5. [HTTP Proxy](/guides/http-proxy/) (REST Proxy v2 API: produce, consume, metadata). Requests run as the HTTP Basic user, so ACLs apply. A non-loopback ADDR needs `--ssl-cert`, `--ssl-key` and a login. |
 
 ### Cluster
 

@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 **VayuMQ** is a native, open-source, Kafka-compatible message broker written in Rust. It speaks the Kafka wire protocol, so existing Kafka applications in any language work by changing one address. It is not a wrapper, fork or mirror of Kafka: the server, storage, consumer groups, security and everything else are VayuMQ's own code. The Kafka protocol codec (`crates/vayumq-protocol`, VayuMQ's maintained copy of kafka-protocol-rs) is used only to encode and decode the wire format.
 
-> **All your event data in one open binary.** Kafka-compatible streaming, scheduled messages and (on the roadmap) database change capture and schemas, safe by default.
+> **All your event data in one open binary.** Kafka-compatible streaming, queues, scheduled messages, database change capture, a schema registry and an HTTP proxy, safe by default.
 
 ## Simple. Fast. Proven.
 
@@ -25,7 +25,12 @@ VayuMQ starts from the other end:
 |---|---|
 | Kafka-compatible streaming | Any Kafka client, unchanged ([compatibility](/guides/kafka-compatibility/)) |
 | Delayed delivery (retries, reminders) | Built in: produce to `vayu.schedule` with two headers ([scheduled topics](/guides/scheduled-topics/)) |
-| Kafka Connect | Works, including the compacted topics Connect keeps its state in ([compaction](/guides/compaction-connect/)) |
+| Job queues | Kafka share groups (KIP-932): per-record acknowledgement, retries with backoff ([share groups](/guides/share-groups/)) |
+| Exactly-once | Kafka transactions and Kafka Streams exactly-once ([transactions](/guides/transactions/)) |
+| Database change capture | Built-in Postgres CDC, no Connect cluster ([CDC](/guides/cdc/)) |
+| A schema registry | Built in, Confluent-compatible REST API, Avro, Protobuf and JSON Schema ([Schema Registry](/guides/schema-registry/)) |
+| Produce and consume over HTTP | Built-in REST Proxy v2 API ([HTTP Proxy](/guides/http-proxy/)) |
+| Kafka Connect and MirrorMaker 2 | Work, including the compacted topics Connect keeps its state in ([compaction](/guides/compaction-connect/)) |
 | Let AI agents read your topics | Built-in MCP server ([MCP](/guides/mcp/)) |
 | A UI and metrics | Built-in web console and Prometheus `/metrics` ([console](/guides/console/)) |
 | Durability | Every produce is fsynced before it is acknowledged, whatever `acks` says |
@@ -33,10 +38,10 @@ VayuMQ starts from the other end:
 ## Current status
 
 <Aside type="caution" title="Early release">
-Every acknowledged write is fsynced to disk and survives `kill -9`. Replication across 3+ nodes is new: tested with kill -9 failover, network partitions and the Jepsen test suite. See the [roadmap](/project/roadmap/) and the [known gaps](/guides/kafka-compatibility/#known-gaps).
+Every acknowledged write is fsynced to disk and survives `kill -9`. Replication across 3+ nodes is tested with kill -9 failover, network partitions, lost disks, lost majorities and Jepsen's Kafka test suite, all on one machine so far: testing across separate servers and a multi-day soak are in progress. See the [roadmap](/project/roadmap/) and the [known gaps](/guides/kafka-compatibility/#known-gaps).
 </Aside>
 
-What works today: produce and fetch with idempotent producers, consumer groups with durable offsets, admin APIs, retention, log compaction, TLS, SASL (PLAIN, SCRAM-SHA-256/512), ACLs, scheduled topics, built-in Postgres CDC, 3-node replication with automatic failover, the MCP server, the web console and Prometheus metrics.
+What works today: produce and fetch with idempotent producers; transactions and exactly-once; classic and KIP-848 consumer groups; share groups (queues); admin APIs; retention and log compaction; TLS, SASL (PLAIN, SCRAM-SHA-256/512, OAUTHBEARER), ACLs, quotas and audit events; scheduled topics; built-in Postgres CDC; replication with automatic failover, racks, follower fetching, maintenance mode, auto-repair and recovery from lost nodes; Schema Registry; HTTP Proxy; the MCP server; the web console and Prometheus metrics. Kafka Connect, MirrorMaker 2 and Kafka Streams run end to end.
 
 ## Next steps
 
