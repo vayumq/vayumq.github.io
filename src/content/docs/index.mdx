@@ -1,59 +1,55 @@
 ---
 title: VayuMQ
-description: Kafka-compatible streaming in one open binary. Simple. Fast. Proven.
+description: VayuMQ is a Kafka-compatible data streaming platform in one open-source binary. Your Kafka apps, Kafka Streams and connectors work unchanged.
 template: splash
 hero:
-  title: All your event data in one open binary.
-  tagline: VayuMQ is a Kafka-compatible message broker written in Rust. Your existing Kafka clients work unchanged, and one binary, vayu, is the broker, the CLI and the benchmark.
+  title: Kafka-compatible data streaming in one open-source binary.
+  tagline: VayuMQ moves events between your services, databases, warehouses and AI agents, durably and in order. Your Apache Kafka® clients, Kafka Streams apps and connectors work unchanged. Every release is tested against data loss.
   actions:
     - text: Quickstart
       link: /quickstart/
       variant: primary
       icon: right-arrow
-    - text: Live console demo
-      link: /demo/
+    - text: What is VayuMQ?
+      link: /introduction/
       variant: secondary
-      attrs:
-        target: _blank
-    - text: How we prove it
+    - text: How we test it
       link: /internals/testing/
       variant: minimal
 ---
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
-import Diagram from '../../components/Diagram.astro';
+import Figure from '../../components/Figure.astro';
 
 <div class="vy-stats">
-  <div><b>25 / 25</b><span>client compatibility scenarios pass</span></div>
-  <div><b>0 lost</b><span>acked messages after 5× kill -9</span></div>
-  <div><b>25,000</b><span>fuzzed frames, broker never died</span></div>
-  <div><b>60</b><span>Kafka APIs implemented</span></div>
+  <div><b>64</b><span>Kafka APIs implemented</span></div>
+  <div><b>5 clients</b><span>Java, librdkafka, Go, Node and the Kafka CLI pass the same suite</span></div>
+  <div><b>0 lost</b><span>acked records after 10 leader kills on 3 nodes</span></div>
+  <div><b>51.8M</b><span>records in a 3-day AWS soak, every one read back</span></div>
 </div>
 
+<Figure src="architecture.svg" alt="Services, Postgres, devices and HTTP clients write to a three-node VayuMQ cluster. Each partition has a leader on one node and followers on the others; a Raft quorum holds the metadata. Microservices, Kafka Streams apps, a warehouse, a search index and AI agents read from it." caption="A VayuMQ cluster sits between the systems that produce events and the systems that use them." />
+
 <CardGrid>
-  <Card title="Simple" icon="rocket">
-    One binary replaces a broker, its CLI tools and a load tester. No JVM, no ZooKeeper, no tuning. Point any Kafka client at it by changing one address.
+  <Card title="Drop-in for Kafka" icon="approve-check">
+    Stock Java, librdkafka, Go and Node clients. Transactions, Kafka Streams exactly-once, both consumer group protocols and share groups. Migration is a change of bootstrap address.
   </Card>
-  <Card title="Fast" icon="star">
-    Rust with no GC pauses. Batches are stored byte for byte as received, requests are pipelined, and fsyncs are grouped so many produces share one.
+  <Card title="Simple to run" icon="rocket">
+    One binary, no JVM, no ZooKeeper. Safe defaults. Auto-repair of dead nodes, rolling upgrades with rollback, broker-only nodes and several disks per broker.
   </Card>
-  <Card title="Proven" icon="approve-check">
-    Every claim has a test anyone can rerun: real clients in five languages, kill -9 crash tests, protocol fuzzing. Acknowledged data is fsynced first.
+  <Card title="Tested against data loss" icon="warning">
+    Every release: kill -9, network partitions, crash and upgrade tests, with zero acknowledged records lost. By default a write is on disk before it is acknowledged.
   </Card>
-  <Card title="More than Kafka" icon="puzzle">
-    Queues, scheduled delivery, Postgres CDC, a Schema Registry, an HTTP Proxy, an MCP server for AI agents, a web console and Prometheus metrics, all in the same process.
+  <Card title="Security for regulated teams" icon="seti:lock">
+    TLS and mTLS, SASL PLAIN, SCRAM, OAUTHBEARER and Kerberos, ACLs, quotas, delegation tokens and an audit log.
   </Card>
 </CardGrid>
-
-## The whole system on one page
-
-<Diagram name="01-system-overview" alt="VayuMQ system overview: clients, listeners, pipelined connection handler, engines and disk" />
 
 ## Start here
 
 <CardGrid>
-  <LinkCard title="Quickstart" description="Run a broker, produce and consume in a minute, with vayu or any Kafka client." href="/quickstart/" />
+  <LinkCard title="Quickstart" description="Run a broker and produce and consume records in a few minutes." href="/quickstart/" />
+  <LinkCard title="Concepts" description="Topics, partitions, replication and consumer groups, with pictures." href="/concepts/" />
+  <LinkCard title="Run a cluster" description="Three nodes, mutual TLS, racks, adding and removing nodes." href="/guides/cluster/" />
   <LinkCard title="Kafka compatibility" description="Every API and version VayuMQ answers, the client matrix and the known gaps." href="/guides/kafka-compatibility/" />
-  <LinkCard title="Architecture" description="Write path, read path, storage layout, groups, compaction and security, drawn from the code." href="/internals/architecture/" />
-  <LinkCard title="Testing & proof" description="Screenshots of the real test runs and how to rerun each one yourself." href="/internals/testing/" />
 </CardGrid>

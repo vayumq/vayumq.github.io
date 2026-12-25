@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" role="img" aria-labelledby="t">
+  <title id="t">Sources write events to a three-node VayuMQ cluster; consumers, warehouses and agents read them</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; }
+    .h { font-size: 12px; letter-spacing: 0.08em; fill: #555; }
+    .b { font-size: 13px; }
+    .s { font-size: 11px; }
+    .box { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .ln { stroke: #111; stroke-width: 1.5; fill: none; }
+  </style>
+  <rect x="0" y="0" width="900" height="470" rx="16" fill="#fff"/>
+
+  <text x="30" y="66" class="h">SOURCES</text>
+  <g text-anchor="middle">
+    <rect class="box" x="30" y="84" width="170" height="46" rx="10"/><text class="b" x="115" y="112">order service</text>
+    <rect class="box" x="30" y="146" width="170" height="46" rx="10"/><text class="b" x="115" y="174">payment service</text>
+    <rect class="box" x="30" y="208" width="170" height="46" rx="10"/><text class="b" x="115" y="236">Postgres (CDC)</text>
+    <rect class="box" x="30" y="270" width="170" height="46" rx="10"/><text class="b" x="115" y="298">devices / IoT</text>
+    <rect class="box" x="30" y="332" width="170" height="46" rx="10"/><text class="b" x="115" y="360">HTTP clients</text>
+  </g>
+  <g>
+    <line class="ln" x1="200" y1="107" x2="247" y2="107" marker-end="url(#a)"/>
+    <line class="ln" x1="200" y1="169" x2="247" y2="169" marker-end="url(#a)"/>
+    <line class="ln" x1="200" y1="231" x2="247" y2="231" marker-end="url(#a)"/>
+    <line class="ln" x1="200" y1="293" x2="247" y2="293" marker-end="url(#a)"/>
+    <line class="ln" x1="200" y1="355" x2="247" y2="355" marker-end="url(#a)"/>
+  </g>
+
+  <rect x="250" y="50" width="400" height="390" rx="14" fill="#FFF3E4" stroke="#111" stroke-width="1.5"/>
+  <text x="270" y="78" class="b" font-weight="600">VayuMQ cluster</text>
+  <text x="630" y="78" class="s" text-anchor="end">topic: orders, 3 partitions</text>
+
+  <g text-anchor="middle">
+    <rect class="box" x="265" y="96" width="116" height="206" rx="10"/><text class="b" x="323" y="120">node 1</text>
+    <rect class="box" x="392" y="96" width="116" height="206" rx="10"/><text class="b" x="450" y="120">node 2</text>
+    <rect class="box" x="519" y="96" width="116" height="206" rx="10"/><text class="b" x="577" y="120">node 3</text>
+
+    <rect x="275" y="136" width="96" height="30" rx="7" fill="#FF8700" stroke="#111" stroke-width="1.5"/><text class="s" x="323" y="155">p0 leader</text>
+    <rect class="box" x="275" y="176" width="96" height="30" rx="7"/><text class="s" x="323" y="195">p1 follower</text>
+    <rect class="box" x="275" y="216" width="96" height="30" rx="7"/><text class="s" x="323" y="235">p2 follower</text>
+
+    <rect class="box" x="402" y="136" width="96" height="30" rx="7"/><text class="s" x="450" y="155">p0 follower</text>
+    <rect x="402" y="176" width="96" height="30" rx="7" fill="#FF8700" stroke="#111" stroke-width="1.5"/><text class="s" x="450" y="195">p1 leader</text>
+    <rect class="box" x="402" y="216" width="96" height="30" rx="7"/><text class="s" x="450" y="235">p2 follower</text>
+
+    <rect class="box" x="529" y="136" width="96" height="30" rx="7"/><text class="s" x="577" y="155">p0 follower</text>
+    <rect class="box" x="529" y="176" width="96" height="30" rx="7"/><text class="s" x="577" y="195">p1 follower</text>
+    <rect x="529" y="216" width="96" height="30" rx="7" fill="#FF8700" stroke="#111" stroke-width="1.5"/><text class="s" x="577" y="235">p2 leader</text>
+
+    <text class="s" x="323" y="276" fill="#555">disk</text>
+    <text class="s" x="450" y="276" fill="#555">disk</text>
+    <text class="s" x="577" y="276" fill="#555">disk</text>
+  </g>
+
+  <g>
+    <line class="ln" x1="323" y1="302" x2="323" y2="330"/>
+    <line class="ln" x1="450" y1="302" x2="450" y2="330"/>
+    <line class="ln" x1="577" y1="302" x2="577" y2="330"/>
+  </g>
+  <rect class="box" x="265" y="330" width="370" height="44" rx="10" stroke-dasharray="5 4"/>
+  <text x="450" y="350" class="s" text-anchor="middle">Raft metadata quorum, one controller</text>
+  <text x="450" y="366" class="s" text-anchor="middle" fill="#555">topics, leaders, ISR, users, ACLs</text>
+
+  <rect x="275" y="398" width="16" height="16" rx="4" fill="#FF8700" stroke="#111" stroke-width="1.5"/>
+  <text x="298" y="411" class="s">leader: takes writes</text>
+  <rect class="box" x="455" y="398" width="16" height="16" rx="4"/>
+  <text x="478" y="411" class="s">follower: copy</text>
+
+  <g>
+    <line class="ln" x1="650" y1="107" x2="697" y2="107" marker-end="url(#a)"/>
+    <line class="ln" x1="650" y1="169" x2="697" y2="169" marker-end="url(#a)"/>
+    <line class="ln" x1="650" y1="231" x2="697" y2="231" marker-end="url(#a)"/>
+    <line class="ln" x1="650" y1="293" x2="697" y2="293" marker-end="url(#a)"/>
+    <line class="ln" x1="650" y1="355" x2="697" y2="355" marker-end="url(#a)"/>
+  </g>
+  <text x="700" y="66" class="h">CONSUMERS</text>
+  <g text-anchor="middle">
+    <rect class="box" x="700" y="84" width="170" height="46" rx="10"/><text class="b" x="785" y="112">microservices</text>
+    <rect class="box" x="700" y="146" width="170" height="46" rx="10"/><text class="b" x="785" y="174">Kafka Streams apps</text>
+    <rect class="box" x="700" y="208" width="170" height="46" rx="10"/><text class="b" x="785" y="236">warehouse / lake</text>
+    <rect class="box" x="700" y="270" width="170" height="46" rx="10"/><text class="b" x="785" y="298">search index</text>
+    <rect class="box" x="700" y="332" width="170" height="46" rx="10"/><text class="b" x="785" y="360">AI agents (MCP)</text>
+  </g>
+  <text x="450" y="458" class="s" text-anchor="middle" fill="#555">every client speaks the Kafka protocol: change the bootstrap address, nothing else</text>
+</svg>

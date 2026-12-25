@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" role="img" aria-labelledby="t">
+  <title id="t">Two consumer groups read the same topic: each partition goes to one member per group</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+    <marker id="i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B4CCA"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; }
+    .b { font-size: 13px; }
+    .s { font-size: 11px; }
+    .t { font-size: 12px; }
+    .box { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .ind { stroke: #3B4CCA; stroke-width: 1.5; fill: none; }
+    .grey { stroke: #111; stroke-width: 1.2; fill: none; stroke-dasharray: 5 4; }
+  </style>
+  <rect x="0" y="0" width="900" height="420" rx="16" fill="#fff"/>
+
+  <rect x="40" y="40" width="220" height="300" rx="14" fill="#EDEFFC" stroke="#111" stroke-width="1.5"/>
+  <text x="60" y="68" class="b" font-weight="600">topic: orders</text>
+  <g text-anchor="middle">
+    <rect class="box" x="60" y="90" width="180" height="44" rx="9"/><text class="b" x="150" y="117">partition 0</text>
+    <rect class="box" x="60" y="150" width="180" height="44" rx="9"/><text class="b" x="150" y="177">partition 1</text>
+    <rect class="box" x="60" y="210" width="180" height="44" rx="9"/><text class="b" x="150" y="237">partition 2</text>
+    <rect class="box" x="60" y="270" width="180" height="44" rx="9"/><text class="b" x="150" y="297">partition 3</text>
+  </g>
+
+  <!-- group billing -->
+  <rect x="420" y="30" width="200" height="210" rx="14" fill="#fff" stroke="#111" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="436" y="54" class="b" font-weight="600">group: billing</text>
+  <rect x="440" y="70" width="160" height="66" rx="10" fill="#EDEFFC" stroke="#111" stroke-width="1.5"/>
+  <text x="520" y="98" class="b" text-anchor="middle">member A</text>
+  <text x="520" y="118" class="s" text-anchor="middle">reads p0, p1</text>
+  <rect x="440" y="156" width="160" height="66" rx="10" fill="#EDEFFC" stroke="#111" stroke-width="1.5"/>
+  <text x="520" y="184" class="b" text-anchor="middle">member B</text>
+  <text x="520" y="204" class="s" text-anchor="middle">reads p2, p3</text>
+
+  <!-- group analytics -->
+  <rect x="420" y="264" width="200" height="120" rx="14" fill="#fff" stroke="#111" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="436" y="288" class="b" font-weight="600">group: analytics</text>
+  <rect x="440" y="302" width="160" height="66" rx="10" fill="#fff" stroke="#111" stroke-width="1.5"/>
+  <text x="520" y="330" class="b" text-anchor="middle">member C</text>
+  <text x="520" y="350" class="s" text-anchor="middle">reads p0 to p3</text>
+
+  <path class="ind" d="M240,112 C330,112 350,98 437,98" marker-end="url(#i)"/>
+  <path class="ind" d="M240,172 C330,172 350,114 437,114" marker-end="url(#i)"/>
+  <path class="ind" d="M240,232 C330,232 350,184 437,184" marker-end="url(#i)"/>
+  <path class="ind" d="M240,292 C330,292 350,200 437,200" marker-end="url(#i)"/>
+
+  <path class="grey" d="M240,118 C340,130 340,318 437,318" marker-end="url(#a)"/>
+  <path class="grey" d="M240,178 C340,190 340,328 437,328"/>
+  <path class="grey" d="M240,238 C340,250 340,338 437,338"/>
+  <path class="grey" d="M240,298 C340,300 340,348 437,348"/>
+
+  <g class="t">
+    <text x="650" y="80">in one group, each</text>
+    <text x="650" y="98">partition has one reader</text>
+    <text x="650" y="140">add a member and the</text>
+    <text x="650" y="158">group rebalances</text>
+    <text x="650" y="200">each group commits its</text>
+    <text x="650" y="218">own offsets</text>
+    <text x="650" y="300">groups never affect</text>
+    <text x="650" y="318">each other: reading</text>
+    <text x="650" y="336">deletes nothing</text>
+  </g>
+</svg>

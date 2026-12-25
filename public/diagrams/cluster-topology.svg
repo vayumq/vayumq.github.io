@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" role="img" aria-labelledby="t">
+  <title id="t">Three racks, one Raft voter in each, plus broker-only nodes that store partitions but never vote</title>
+  <style>
+    text { font-family: 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; }
+    .b { font-size: 13px; }
+    .s { font-size: 11px; }
+    .box { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .v { fill: #EDEFFC; stroke: #111; stroke-width: 1.5; }
+    .rack { fill: #fff; stroke: #111; stroke-width: 1.5; stroke-dasharray: 6 4; }
+  </style>
+  <rect x="0" y="0" width="900" height="420" rx="16" fill="#fff"/>
+  <text x="450" y="34" class="b" text-anchor="middle">Raft quorum: 3 voters, one of them is the controller</text>
+
+  <rect class="rack" x="40" y="54" width="240" height="300" rx="14"/>
+  <rect class="rack" x="330" y="54" width="240" height="300" rx="14"/>
+  <rect class="rack" x="620" y="54" width="240" height="300" rx="14"/>
+  <text x="56" y="78" class="s">rack az1 (--broker-rack az1)</text>
+  <text x="346" y="78" class="s">rack az2</text>
+  <text x="636" y="78" class="s">rack az3</text>
+
+  <line x1="260" y1="135" x2="350" y2="135" stroke="#3B4CCA" stroke-width="3"/>
+  <line x1="550" y1="135" x2="640" y2="135" stroke="#3B4CCA" stroke-width="3"/>
+
+  <g text-anchor="middle">
+    <rect class="v" x="60" y="100" width="200" height="70" rx="10"/>
+    <text x="160" y="128" class="b">node 1 · voter</text>
+    <text x="160" y="150" class="s">stores data + votes</text>
+    <rect x="196" y="90" width="84" height="20" rx="10" fill="#3B4CCA"/>
+    <text x="238" y="104" class="s" style="fill:#fff">controller</text>
+
+    <rect class="v" x="350" y="100" width="200" height="70" rx="10"/>
+    <text x="450" y="128" class="b">node 2 · voter</text>
+    <text x="450" y="150" class="s">stores data + votes</text>
+
+    <rect class="v" x="640" y="100" width="200" height="70" rx="10"/>
+    <text x="740" y="128" class="b">node 3 · voter</text>
+    <text x="740" y="150" class="s">stores data + votes</text>
+
+    <rect class="box" x="60" y="196" width="200" height="60" rx="10"/>
+    <text x="160" y="222" class="b">node 4</text><text x="160" y="242" class="s">broker-only</text>
+    <rect class="box" x="60" y="274" width="200" height="60" rx="10"/>
+    <text x="160" y="300" class="b">node 7</text><text x="160" y="320" class="s">broker-only</text>
+
+    <rect class="box" x="350" y="196" width="200" height="60" rx="10"/>
+    <text x="450" y="222" class="b">node 5</text><text x="450" y="242" class="s">broker-only</text>
+    <rect class="box" x="350" y="274" width="200" height="60" rx="10"/>
+    <text x="450" y="300" class="b">node 8</text><text x="450" y="320" class="s">broker-only</text>
+
+    <rect class="box" x="640" y="196" width="200" height="60" rx="10"/>
+    <text x="740" y="222" class="b">node 6</text><text x="740" y="242" class="s">broker-only</text>
+    <rect class="box" x="640" y="274" width="200" height="60" rx="10"/>
+    <text x="740" y="300" class="b">node 9</text><text x="740" y="320" class="s">broker-only</text>
+  </g>
+
+  <text x="40" y="380" class="s">each partition gets one replica per rack. broker-only nodes store and lead partitions,</text>
+  <text x="40" y="398" class="s">but never vote: losing any of them never touches the quorum.</text>
+</svg>

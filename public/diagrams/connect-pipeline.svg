@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" role="img" aria-labelledby="t">
+  <title id="t">Postgres changes flow through vayu-connect into VayuMQ topics, then vayu-flow writes them to search, a lake and a database</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; }
+    .b { font-size: 13px; }
+    .s { font-size: 11px; }
+    .x { font-size: 10px; fill: #555; }
+    .box { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .g { fill: #E9F6EE; stroke: #111; stroke-width: 1.5; }
+    .ln { stroke: #111; stroke-width: 1.5; fill: none; }
+  </style>
+  <rect x="0" y="0" width="900" height="320" rx="16" fill="#fff"/>
+
+  <g text-anchor="middle">
+    <rect class="box" x="20" y="110" width="130" height="80" rx="10"/>
+    <text x="85" y="144" class="b">Postgres</text>
+    <text x="85" y="164" class="s">WAL + slot</text>
+
+    <rect class="g" x="190" y="110" width="150" height="80" rx="10"/>
+    <text x="265" y="144" class="b">vayu-connect</text>
+    <text x="265" y="164" class="s">exactly-once CDC</text>
+
+    <rect class="box" x="380" y="70" width="180" height="160" rx="12"/>
+    <text x="470" y="96" class="b" font-weight="600">VayuMQ</text>
+    <rect class="g" x="392" y="110" width="156" height="28" rx="6"/><text x="470" y="128" class="s">shop.public.orders</text>
+    <rect class="g" x="392" y="146" width="156" height="28" rx="6"/><text x="470" y="164" class="s">shop.public.payments</text>
+    <rect class="box" x="392" y="182" width="156" height="28" rx="6"/><text x="470" y="200" class="s">your other topics</text>
+
+    <rect class="g" x="600" y="110" width="130" height="80" rx="10"/>
+    <text x="665" y="144" class="b">vayu-flow</text>
+    <text x="665" y="164" class="s">Bento pipelines</text>
+
+    <rect class="box" x="770" y="70" width="112" height="44" rx="9"/><text x="826" y="97" class="s">search index</text>
+    <rect class="box" x="770" y="128" width="112" height="44" rx="9"/><text x="826" y="155" class="s">S3 / lake</text>
+    <rect class="box" x="770" y="186" width="112" height="44" rx="9"/><text x="826" y="213" class="s">SQL database</text>
+  </g>
+
+  <line class="ln" x1="150" y1="150" x2="187" y2="150" marker-end="url(#a)"/>
+  <line class="ln" x1="340" y1="150" x2="377" y2="150" marker-end="url(#a)"/>
+  <line class="ln" x1="560" y1="150" x2="597" y2="150" marker-end="url(#a)"/>
+  <path class="ln" d="M730,150 H748 V92 H767" marker-end="url(#a)"/>
+  <path class="ln" d="M748,150 H767" marker-end="url(#a)"/>
+  <path class="ln" d="M748,150 V208 H767" marker-end="url(#a)"/>
+
+  <text x="85" y="214" class="x" text-anchor="middle">logical replication</text>
+  <text x="265" y="214" class="x" text-anchor="middle">Kafka transactions</text>
+  <text x="665" y="214" class="x" text-anchor="middle">consume, transform</text>
+
+  <text x="450" y="268" class="s" text-anchor="middle">vayu-flow also reads HTTP, files, MQTT, NATS, Redis and more into topics,</text>
+  <text x="450" y="286" class="s" text-anchor="middle">about 140 inputs and outputs in all. Both programs speak only the Kafka protocol.</text>
+</svg>

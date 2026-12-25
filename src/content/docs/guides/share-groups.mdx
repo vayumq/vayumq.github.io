@@ -1,9 +1,15 @@
 ---
-title: "Share groups (queues)"
-description: "Job queues on Kafka share groups (KIP-932): per-record acknowledgement, retries and backoff."
+title: Share groups (queues)
+description: Work queues on Kafka share groups (KIP-932) - each record to one worker, per-record acknowledgement, retries with backoff.
 ---
 
-VayuMQ supports Kafka share groups (KIP-932, "queues for Kafka", GA in Kafka 4.1+). Consumers in
+Use a share group when you want a **work queue**: many workers take records from the same
+partitions, each record goes to one worker at a time, and each worker acknowledges records one
+by one. A record that is not acknowledged in time goes to another worker. This is the right fit
+for jobs like sending invoices, resizing images or calling a slow API, where a consumer group's
+"one partition, one reader" rule would limit you to as many workers as partitions.
+
+VayuMQ supports Apache Kafka® share groups (KIP-932, "queues for Kafka", GA in Kafka 4.1+). Consumers in
 a share group read the same partitions together: each record goes to one consumer at a time, and
 each consumer acknowledges records one by one. A record that is not acknowledged in time goes to
 another consumer. Unmodified Kafka clients work: `KafkaShareConsumer` (kafka-clients 4.1+) and
@@ -105,7 +111,7 @@ is archived ([tests/share-backoff.sh](https://github.com/vayumq/vayumq/blob/main
 `KafkaShareConsumer`). A new partition leader after a failover redelivers waiting jobs at once
 (the wait is not persisted; delivery counts are).
 
-See [`examples/share-jobs/`](https://github.com/vayumq/vayumq/tree/main/examples/share-jobs/). Scheduled topics and share groups both
+See [`examples/share-jobs/`](https://github.com/vayumq/vayumq/blob/main/examples/share-jobs/). Scheduled topics and share groups both
 work on a single node and in a cluster.
 
 ## Kafka compatibility
@@ -129,7 +135,3 @@ the group to describe it, DELETE on the group to delete its offsets.
 - Every write stores the share partition's whole in-flight state (at most
   `share.partition.max.record.locks` records), not a delta.
 - Group config changes reach a partition leader with its next state write.
-
----
-
-This page is generated from [`docs/share-groups.md`](https://github.com/vayumq/vayumq/blob/main/docs/share-groups.md) in the main repository.

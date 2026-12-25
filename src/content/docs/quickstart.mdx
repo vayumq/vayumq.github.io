@@ -1,52 +1,68 @@
 ---
 title: Quickstart
-description: Run a VayuMQ broker, then produce and consume with vayu and with any Kafka client.
+description: Install VayuMQ, start a broker, then produce and consume with vayu and with any Kafka client.
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
+This page takes you from nothing to a running broker with data in it, in a few minutes. You need
+Linux or macOS. Everything here runs on one machine; for three nodes, see
+[Run a cluster](/guides/cluster/) next.
+
 <Steps>
 
-1. **Get `vayu`.** There are no prebuilt release binaries yet, so build it from a source checkout. You need a Rust toolchain ([rustup.rs](https://rustup.rs)).
+1. **Install `vayu`.**
 
     <Tabs syncKey="install">
     <TabItem label="Install script">
     ```sh
-    curl -fsSL https://raw.githubusercontent.com/vayumq/vayumq/main/install.sh | sh
+    curl -fsSL https://vayumq.com/install.sh | sh
     vayu version
     ```
-    Downloads the prebuilt binary for Linux or macOS (x86_64 or ARM) from the latest release, checks its SHA-256 and installs it to `~/.local/bin`. Set `PREFIX=/usr/local` to install elsewhere, or `VAYU_VERSION=v0.1.0` for a specific release.
+    Downloads the prebuilt binary for Linux or macOS (x86_64 or ARM) from the latest release,
+    checks its SHA-256 and installs it to `~/.local/bin`. Set `PREFIX=/usr/local` to install
+    elsewhere, or `VAYU_VERSION=v0.7.0` for a specific release.
     </TabItem>
     <TabItem label="Docker">
     ```sh
     docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data ghcr.io/vayumq/vayumq
     ```
-    The image is distroless (glibc only, uid 65532, no shell) and stores data in the `/data` volume. To build it yourself: `docker build -t vayumq .` in a checkout.
+    Data lives in the `/data` volume. If you map the port to another one (`-p 9393:9092`), add
+    `-e VAYUMQ_ADVERTISED_PORT=9393` so clients are told the right port.
+    </TabItem>
+    <TabItem label="Kubernetes">
+    Use the Helm chart in [vayumq/helm-charts](https://github.com/vayumq/helm-charts).
     </TabItem>
     <TabItem label="From source">
     ```sh
     git clone https://github.com/vayumq/vayumq && cd vayumq
-    ./install.sh          # cargo install into ~/.cargo/bin/vayu (needs Rust)
+    ./install.sh          # builds with cargo (needs a Rust toolchain from rustup.rs)
     ```
     </TabItem>
     </Tabs>
 
-2. **Start the broker.** It listens on `0.0.0.0:9092` and keeps its data in `./data`.
+    <Aside type="note" title="Need Kerberos (GSSAPI)?">
+    Kerberos is in separate builds: the `vayu-<target>-kerberos.tar.gz` Linux archives on each
+    release, and the `ghcr.io/vayumq/vayumq:kerberos` image (or `:v0.7.0-kerberos`). See
+    [Kerberos](/guides/security/#kerberos-gssapi).
+    </Aside>
+
+2. **Start the broker.** It listens for Kafka clients on `0.0.0.0:9092` and keeps its data in `./data`.
 
     ```sh
     vayu start
     ```
 
     ```text
-       VayuMQ 0.4.0 · Kafka-compatible streaming
+       VayuMQ 0.7.0 · Kafka-compatible streaming
 
        Kafka API   0.0.0.0:9092
        Data dir    ./data
        License     AGPL-3.0
-       By          Cubiconix Technologies Private Limited
     ```
 
-    Use `--listen` and `--data-dir` (or `VAYUMQ_LISTEN`, `VAYUMQ_DATA_DIR`) to change them. Every flag is in the [configuration reference](/reference/configuration/).
+    Change the address and the directory with `--listen` and `--data-dir` (or `VAYUMQ_LISTEN`
+    and `VAYUMQ_DATA_DIR`). Every flag is in the [configuration reference](/reference/configuration/).
 
 3. **Create a topic, produce, consume.** In another terminal:
 
@@ -64,11 +80,18 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
     Processed a total of 3 messages
     ```
 
-    `--print-offset` prints the partition and offset before each record. Keyed records go to the partition Kafka's own partitioner would pick (murmur2):
+    `vayu produce` sends one record per line. `--print-offset` shows the partition and offset of
+    each record. Records with a key always go to the same partition, so they stay in order:
 
     ```sh
     printf 'user-1:signed up\nuser-2:paid\n' | vayu produce orders --parse-key --key-separator ':'
     vayu consume orders --from-beginning --print-key --timeout-ms 2000
+    ```
+
+    ```text
+    user-1	signed up
+    user-2	paid
+    Processed a total of 2 messages
     ```
 
 4. **Use any Kafka client.** Nothing VayuMQ-specific: point the client at the broker.
@@ -194,18 +217,26 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
     </TabItem>
     </Tabs>
 
-    These snippets were run against a VayuMQ broker with confluent-kafka 2.16.2, kafka-clients 4.3.1, franz-go 1.22.3 and kafkajs 2.2.4 (the [compatibility suite](/guides/kafka-compatibility/) versions).
+    The [compatibility suite](/guides/kafka-compatibility/) runs these client families on every release: kafka-clients 4.3.1, confluent-kafka 2.16.2 (librdkafka), franz-go 1.22.3 and kafkajs 2.2.4.
 
-5. **Look around (optional).** Start the broker with the web console and open [http://127.0.0.1:9080](http://127.0.0.1:9080):
+5. **Watch it (optional).** Start the broker with the read-only admin port to get Prometheus
+    metrics and a JSON overview:
 
     ```sh
-    vayu start --console
+    vayu start --admin              # http://127.0.0.1:9644
+    curl -s http://127.0.0.1:9644/metrics | grep vayu_messages_in_total
+    curl -s http://127.0.0.1:9644/v1/overview
     ```
+
+    For a web UI, [VayuMQ Console](/guides/console/) (early access) connects to any
+    Kafka-compatible cluster.
 
 </Steps>
 
 ## What next
 
-- Schedule a record for later: `echo hi | vayu produce reminders --deliver-after 30s` ([scheduled topics](/guides/scheduled-topics/)).
-- Turn on TLS, SCRAM and ACLs: [security](/guides/security/).
-- Let Claude or Cursor use your topics: [MCP server](/guides/mcp/).
+- Learn the model: [concepts](/concepts/).
+- Run three nodes that survive the loss of one: [cluster](/guides/cluster/).
+- Turn on TLS, SASL and ACLs: [security](/guides/security/).
+- Deliver a record later: `echo retry | vayu produce payments --deliver-after 30s` ([scheduled topics](/guides/scheduled-topics/)).
+- Let an AI agent read your topics: [MCP](/guides/mcp/).

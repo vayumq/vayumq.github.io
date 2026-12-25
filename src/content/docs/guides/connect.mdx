@@ -1,0 +1,197 @@
+---
+title: VayuMQ Connect (early access)
+description: vayu-connect streams Postgres changes into topics exactly once; vayu-flow runs pipelines between topics and about 140 other systems, built on Bento.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import Figure from '../../../components/Figure.astro';
+
+VayuMQ Connect moves data into and out of your topics. It is two programs that run next to the
+cluster and speak only the Apache Kafka® protocol, so they work with VayuMQ and with other
+Kafka-compatible clusters:
+
+- **`vayu-connect`** streams Postgres changes into topics, **exactly once**: change data capture
+  (CDC) for feeding a warehouse, a search index or other services from your database.
+- **`vayu-flow`** runs pipelines between topics and about 140 inputs and outputs (HTTP, files, S3,
+  SQL databases, Elasticsearch, OpenSearch, MQTT, NATS, Redis and more). It is built on
+  [Bento](https://github.com/warpstreamlabs/bento) (MIT) with Bento's own components.
+
+<Aside type="note" title="Early access">
+VayuMQ Connect is in early access and its repository is not public yet. To try it, contact the
+VayuMQ team through [vayumq.com](https://vayumq.com). Kafka Connect and Debezium also run on
+VayuMQ unchanged: see [Kafka Connect](/guides/compaction-connect/).
+</Aside>
+
+<Figure src="connect-pipeline.svg" alt="Postgres sends changes over logical replication to vayu-connect, which writes them in Kafka transactions to topics shop.public.orders and shop.public.payments in VayuMQ. vayu-flow consumes the topics and writes to a search index, S3 and a SQL database." caption="A typical pipeline: database changes into topics with vayu-connect, then out to other systems with vayu-flow." />
+
+Until 0.5 Postgres CDC ran inside the broker as `vayu cdc`. Since 0.6 it is `vayu-connect`, with
+the same event format, keys, headers and topic names, so consumers do not change. To move, see
+[Moving from vayu cdc](#moving-from-vayu-cdc) below.
+
+## Stream Postgres changes with vayu-connect
+
+<Steps>
+
+1. **Prepare Postgres** (once):
+
+    | Setting | Why | How |
+    |---|---|---|
+    | `wal_level = logical` | logical replication | `ALTER SYSTEM SET wal_level = logical;` then restart Postgres (managed: RDS/Aurora `rds.logical_replication=1`, Cloud SQL `cloudsql.logical_decoding=on`, Azure `wal_level=logical`) |
+    | `max_replication_slots`, `max_wal_senders` >= 1 free each | one slot + one walsender per connector | defaults (10) are fine |
+    | a role with `REPLICATION` that owns the tables | slot creation needs REPLICATION; `CREATE PUBLICATION ... FOR TABLE` needs ownership | `CREATE ROLE cdc LOGIN REPLICATION PASSWORD '...'; ALTER TABLE orders OWNER TO cdc;` or have a DBA create the publication (below) and just `GRANT SELECT` |
+    | `pg_hba.conf` allows the role, auth `scram-sha-256` (default since Postgres 14) | MD5 is not supported | `host app cdc 10.0.0.0/8 scram-sha-256` |
+    | tables without a primary key: `REPLICA IDENTITY FULL` | Postgres itself rejects UPDATE/DELETE on a published table without a replica identity | `ALTER TABLE t REPLICA IDENTITY FULL;` |
+
+2. **Write `vayu-connect.toml`:**
+
+    ```toml
+    [kafka]
+    bootstrap = "broker1:9092,broker2:9092"
+
+    [[connector]]
+    name = "shop"
+    url = "postgres://cdc@db.internal:5432/app"   # no password in the URL
+    tables = ["public.orders", "payments"]        # "payments" means public.payments
+    # topic_prefix = "shop"     snapshot = "initial" | "never"
+    ```
+
+    The password comes from `PGPASSWORD`, or from `password_env` or `password_file` on the
+    connector. TLS and SASL to the cluster use the same flags and `VAYU_*` variables as the `vayu` CLI.
+
+3. **Run it:**
+
+    ```sh
+    vayu-connect run --config vayu-connect.toml
+    ```
+
+    It copies the existing rows first (`snapshot = "initial"`, the default), then streams every
+    committed change. Each table goes to its own topic, `<topic_prefix>.<schema>.<table>`
+    (`shop.public.orders`), with one partition, so changes keep their order.
+
+4. **Consume with `isolation.level=read_committed`.** Records are written in Kafka transactions;
+   `read_uncommitted` consumers could see records of aborted transactions that a restart writes
+   again.
+
+</Steps>
+
+To stop using a connector: `vayu-connect remove shop` drops its replication slot and publication
+and forgets its offset. Topics are kept.
+
+### Guarantees
+
+- **Exactly once for `read_committed` consumers.** Every committed Postgres change appears once,
+  none is lost and none is duplicated, across `kill -9` of `vayu-connect`, broker crashes and
+  leader failover, Postgres restarts, and a second `vayu-connect` taking over.
+- **Order:** transactions in Postgres commit order; per table the total order of changes, so per
+  key the order Postgres applied them. Rolled back transactions never appear.
+- **WAL retention:** Postgres keeps WAL only until the Kafka transaction holding those changes
+  has committed.
+- **Failover:** run several `vayu-connect` processes with the same config. For each connector, the
+  one holding a Postgres advisory lock runs it, and the others wait. A new owner fences the old
+  one through the Kafka transactional id, so a paused process that wakes up cannot write.
+
+How it works: each Kafka transaction holds the change records **and** the source position in the
+`__vayu_connect_offsets` topic, the design of Kafka Connect's exactly-once source support (KIP-618).
+
+### Event format
+
+Records match Debezium's PostgreSQL connector with `JsonConverter` and `schemas.enable=false`, so
+Debezium consumers work unchanged. The key is the primary key columns as JSON (`{"id":42}`).
+
+```json
+{"before":null,
+ "after":{"id":42,"customer":"asha","amount":"199.00","created":"2026-11-28T19:09:18.003727Z"},
+ "source":{"version":"vayumq-0.6.0","connector":"postgresql","name":"shop","ts_ms":1795892958009,
+           "snapshot":"false","db":"app","sequence":"[\"27551032\",\"27551080\"]","ts_us":1795892958009679,
+           "ts_ns":1795892958009679000,"schema":"public","table":"orders","txId":798,"lsn":27551080,
+           "xmin":null,"origin":null,"origin_lsn":null},
+ "transaction":null,"op":"c","ts_ms":1795892958011,"ts_us":1795892958011000,"ts_ns":1795892958011000000}
+```
+
+| Change | Records |
+|---|---|
+| snapshot row | `op:"r"`, `source.snapshot:"true"` (`"last"` on the final row) |
+| INSERT | `op:"c"` |
+| UPDATE | `op:"u"`; `before` is the old row with `REPLICA IDENTITY FULL`, else null (as Debezium) |
+| UPDATE of the primary key | `op:"d"` for the old key, tombstone, `op:"c"` for the new key |
+| DELETE | `op:"d"` (`before` has the key columns, others null unless FULL), then a tombstone (key, null value) for compaction; no tombstone when the table has no key |
+| TRUNCATE | not emitted (Debezium default `skipped.operations=t`), logged |
+
+Values (checked against a real Debezium 3.7.1 event in the same database):
+
+| Postgres | JSON |
+|---|---|
+| smallint, integer, bigint, oid | number |
+| real, double | number; `"NaN"`, `"Infinity"` as strings |
+| numeric, money | string, exact (Debezium `decimal.handling.mode=string`; numeric NaN is `"NAN"`) |
+| boolean | true/false |
+| text, varchar, char, uuid, json, jsonb, xml, enum, inet, ... | string (json/jsonb as its text, like Debezium's `io.debezium.data.Json`) |
+| bytea | base64 string |
+| date | days since 1970-01-01 |
+| timestamp | epoch µs (epoch ms if precision &lt;= 3) |
+| timestamptz | ISO-8601 UTC string, fraction padded to the column precision: `"2026-02-01T00:00:00.000000Z"` |
+| time | µs of the day (ms if precision &lt;= 3) |
+| timetz | ISO string in UTC: `"19:30:00.5Z"` |
+| interval | µs, months as 365.25/12 days (Debezium MicroDuration) |
+| arrays of the above | JSON arrays (nested for multi-dimensional; NULL elements as null) |
+| unchanged TOASTed column in an UPDATE | `"__debezium_unavailable_value"` (Debezium's placeholder); the old value when REPLICA IDENTITY FULL sends it |
+| infinity dates/timestamps, BC dates | the Postgres text (`"infinity"`) |
+
+Schema changes (`ALTER TABLE ... ADD COLUMN`, DROP, RENAME) show up in the next events.
+
+### Limits
+
+- Postgres only, version 10 or newer. No TLS to Postgres yet; use a private network or a tunnel.
+  SCRAM, cleartext or trust authentication (no MD5).
+- One partition per topic (per-table total order). A row larger than 16 MiB cannot be written.
+- Changing `tables` or `topic_prefix` of an existing connector is refused: remove it and add it
+  again (a new snapshot).
+- Topics with `flush.messages` set above 1 are refused unless `allow_ack_before_fsync = true` in
+  `[kafka]`, because an acknowledged but not yet fsynced transaction could be lost after Postgres
+  was told to forget it.
+- A connector that is stopped for long keeps WAL in Postgres; watch disk, or set `max_slot_wal_keep_size`.
+
+## Pipelines with vayu-flow
+
+`vayu-flow` runs a pipeline from a YAML config: an input, optional processing, and an output.
+`vayu-flow list` shows every component. This one indexes the JSON records of a topic into
+Elasticsearch; the record's topic, partition and offset become the document id, so a replay
+overwrites instead of duplicating:
+
+```yaml
+input:
+  kafka_franz:
+    seed_brokers: [ "${VAYU_BROKERS:localhost:9092}" ]
+    topics: [ "${TOPIC:events}" ]
+    consumer_group: ${GROUP:vayu-to-elasticsearch}
+output:
+  elasticsearch_v2:
+    urls: [ "${ELASTICSEARCH_URL:http://localhost:9200}" ]
+    index: ${INDEX:events}
+    id: ${! metadata("kafka_topic") }-${! metadata("kafka_partition") }-${! metadata("kafka_offset") }
+    batching:
+      count: 500
+      period: 1s
+```
+
+```sh
+VAYU_BROKERS=localhost:9092 TOPIC=events vayu-flow -c vayu-to-elasticsearch.yaml
+```
+
+Ready-made configs cover HTTP into a topic, stdin into a topic, CockroachDB changefeeds into
+topics, topics to files, S3, Postgres, Elasticsearch and OpenSearch, and mirroring between clusters.
+
+## Moving from vayu cdc
+
+Don't run `vayu cdc remove` on 0.5: it drops the replication slot, and the next start would take
+a new snapshot.
+
+1. Upgrade the brokers to 0.6 or later. Connectors stop; their replication slots stay.
+2. Write a `vayu-connect.toml` with the same `name`, `url`, `tables` and `topic_prefix` as each old
+   connector (`vayu cdc list` on 0.5 shows them).
+3. Start `vayu-connect run` with the same password setup. On its first start it imports each
+   connector's position from `__vayu_cdc_state` and continues where the broker stopped, without a
+   new snapshot. Changes made in between are not lost: the slot kept them.
+
+The broker keeps `__vayu_cdc_connectors` and `__vayu_cdc_state` readable and refuses writes and
+deletes on them, so the import keeps working.

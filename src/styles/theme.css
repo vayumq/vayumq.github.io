@@ -216,3 +216,6 @@ starlight-tabs [role='tab'][aria-selected='true'] { color: var(--vy-ink); border
 .vy-figure a { display: block; }
 .vy-stats > div { margin: 0 !important; }
 .card .body { font-size: 0.95rem; color: var(--vy-text); }
+
+/* Hand-written SVG diagrams: white card in both themes */
+.vy-svg img { background: #fff; border: 1px solid var(--vy-border); border-radius: 12px; }

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" role="img" aria-labelledby="t">
+  <title id="t">One broker with three data dirs; the third disk fails and only its partitions go offline</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; }
+    .b { font-size: 13px; }
+    .s { font-size: 11px; }
+    .box { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .p { fill: #fff; stroke: #111; stroke-width: 1.5; }
+  </style>
+  <rect x="0" y="0" width="900" height="380" rx="16" fill="#fff"/>
+
+  <rect class="box" x="40" y="30" width="820" height="240" rx="14"/>
+  <text x="60" y="56" class="b" font-weight="600">broker, node 2</text>
+  <text x="60" y="76" class="s">vayu start --data-dirs /disk1/vayu,/disk2/vayu,/disk3/vayu</text>
+
+  <rect class="box" x="70" y="94" width="230" height="156" rx="10"/>
+  <text x="86" y="118" class="b">/disk1/vayu</text>
+  <text x="86" y="136" class="s" fill="#555">first dir: also metadata</text>
+  <rect class="p" x="86" y="152" width="198" height="30" rx="6"/><text x="185" y="171" class="s" text-anchor="middle">orders-0</text>
+  <rect class="p" x="86" y="192" width="198" height="30" rx="6"/><text x="185" y="211" class="s" text-anchor="middle">payments-2</text>
+
+  <rect class="box" x="335" y="94" width="230" height="156" rx="10"/>
+  <text x="351" y="118" class="b">/disk2/vayu</text>
+  <text x="351" y="136" class="s" fill="#555">healthy</text>
+  <rect class="p" x="351" y="152" width="198" height="30" rx="6"/><text x="450" y="171" class="s" text-anchor="middle">orders-1</text>
+  <rect class="p" x="351" y="192" width="198" height="30" rx="6"/><text x="450" y="211" class="s" text-anchor="middle">payments-0</text>
+
+  <rect x="600" y="94" width="230" height="156" rx="10" fill="#FFF3E4" stroke="#FF8700" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="616" y="118" class="b">/disk3/vayu</text>
+  <text x="616" y="136" class="s" fill="#b35f00">I/O error: dir offline</text>
+  <line x1="796" y1="104" x2="816" y2="124" stroke="#FF8700" stroke-width="3"/>
+  <line x1="816" y1="104" x2="796" y2="124" stroke="#FF8700" stroke-width="3"/>
+  <rect x="616" y="152" width="198" height="30" rx="6" fill="#fff" stroke="#111" stroke-width="1.5" stroke-dasharray="4 3"/><text x="715" y="171" class="s" text-anchor="middle">orders-2 offline</text>
+  <rect x="616" y="192" width="198" height="30" rx="6" fill="#fff" stroke="#111" stroke-width="1.5" stroke-dasharray="4 3"/><text x="715" y="211" class="s" text-anchor="middle">payments-1 offline</text>
+
+  <line x1="715" y1="250" x2="715" y2="297" stroke="#111" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="600" y="300" width="230" height="56" rx="10" fill="#FFF3E4" stroke="#111" stroke-width="1.5"/>
+  <text x="715" y="324" class="s" text-anchor="middle">in-sync replicas on</text>
+  <text x="715" y="342" class="s" text-anchor="middle">node 1 and 3 take over</text>
+
+  <text x="70" y="312" class="s">node 2 keeps serving disk1 and disk2.</text>
+  <text x="70" y="330" class="s">repair the disk and restart: replicas catch up and rejoin.</text>
+  <text x="70" y="348" class="s" fill="#555">if the first dir fails, the broker stops (it holds the metadata).</text>
+</svg>

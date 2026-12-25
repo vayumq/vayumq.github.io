@@ -1,0 +1,202 @@
+---
+title: Operations
+description: Day-2 tasks for a VayuMQ cluster - rolling upgrades with rollback, restarts, maintenance mode, auto-repair, several disks per broker, disk space, monitoring and recovery from lost nodes.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import Figure from '../../../components/Figure.astro';
+
+This page is for the person who runs a VayuMQ cluster after it is set up: upgrades, restarts,
+disks, and what to do when machines are lost. Every procedure keeps acknowledged data safe
+unless the page says otherwise. Set up the cluster first with [Run a cluster](/guides/cluster/).
+Apache Kafka® tools (`kafka-reassign-partitions.sh`, `kafka-leader-election.sh`,
+`kafka-log-dirs.sh`) work against VayuMQ where this page mentions them.
+
+## Restart a node (controlled shutdown)
+
+Stop a node with SIGTERM (`systemctl stop`, `kubectl delete pod`, Ctrl-C), never `kill -9`.
+The node then hands its partitions to other in-sync replicas before it exits, so each partition
+pauses for about a second instead of the 5 to 9 seconds a crash costs. In
+`tests/controlled-shutdown.sh` the longest pause was 1.9 s, with 0 records lost.
+
+A stopping controller hands the Raft leadership to the most caught-up voter. Restart nodes one at
+a time, and wait until `vayu cluster status` shows the node back in every ISR before the next one.
+
+## Rolling upgrades and rollback
+
+You can upgrade a running cluster one node at a time, under load, and go back while the upgrade
+is not finished.
+
+<Steps>
+
+1. Install the new binary next to the old one on every node.
+2. On one node: stop it with SIGTERM, start it with the new binary and the same flags.
+3. Wait until it is back in every ISR (`vayu cluster status`, or `kafka-topics.sh --describe
+   --under-replicated-partitions` shows nothing).
+4. Repeat for the next node. Upgrade the controller last.
+5. Once every node runs the new version, the controller turns on the new features. Every node logs
+   `cluster: metadata level N -> M`.
+
+</Steps>
+
+**How rollback works.** Each release has a *metadata level*: 0.5 is level 7, 0.6 is level 8, 0.7
+is level 9. The cluster stays at the old level until every node, voter or broker-only, reports
+support for the new one. Until then, an upgraded node can go back to the previous binary.
+
+<Aside type="caution" title="After step 5 there is no way back">
+Once the new level is finalized, the old binary refuses to start on the node's data ("run a newer
+VayuMQ") and the node is fine again on the new one. After level 9, a node can no longer go back to 0.6.
+</Aside>
+
+Features that need level 9 (every node on 0.7): broker-only nodes, eligible leader replicas,
+delegation tokens, the `request_percentage` and `controller_mutation_rate` quotas, and reporting
+replicas on a failed disk offline. Before that they are refused with a clear error.
+
+`tests/upgrade.sh` runs the upgrade from the previous release under load with an acks=all
+producer and a consumer group, including rollbacks before and after the level is finalized. The
+0.4.0 to 0.5.0 run acknowledged 220,552 records with 0 lost and 0 duplicated.
+
+## Maintenance mode
+
+For a planned restart (kernel patch, disk swap), move leadership off a node first. Its replicas
+and quorum membership stay in place:
+
+```sh
+vayu cluster maintenance on 2 -b host1:9092    # waits (--timeout, default 60 s) for zero leaders
+# restart node 2, wait for its replicas to catch up
+vayu cluster maintenance off 2 -b host1:9092
+```
+
+One node at a time. Entry is refused unless every partition on the node has another in-sync
+replica to lead and the other voters keep a live majority. A node in maintenance gets no new
+replicas and never leads. `vayu cluster status` and the `vayu_broker_maintenance` metric show the state.
+
+## Auto-repair of dead nodes
+
+If a node dies for good, start every node with `--auto-repair-after-secs 900`. Once a node has
+been down for 15 minutes, the controller gives each of its partitions a new replica on a live
+node (preferring a rack the partition doesn't use yet), so every partition gets back to its
+replication factor without anyone running `kafka-reassign-partitions.sh`.
+
+- Off by default (`0`). Pick a timeout longer than any planned restart or OS patch takes.
+- If the node comes back later, it is no longer a replica of those partitions and drops their data.
+- `tests/auto-repair.sh`: with a 10 s timeout, a dead node's partitions had full replicas again
+  20 s after the kill, with 0 acknowledged records lost.
+
+## Several disks per broker (JBOD)
+
+Give a broker one data directory per disk instead of a RAID set:
+
+```sh
+vayu start --data-dirs /disk1/vayu,/disk2/vayu,/disk3/vayu ...
+```
+
+<Figure src="jbod.svg" alt="Broker node 2 has three data dirs. disk1 (also holds the metadata) and disk2 are healthy and keep serving their partitions. disk3 has an I/O error: its partitions orders-2 and payments-1 go offline on this node, and in-sync replicas on nodes 1 and 3 take over." caption="A failing disk takes only its own partitions offline. The broker keeps serving the other disks." />
+
+- New partitions go to the dir with the fewest partitions.
+- **The first dir also holds the metadata** (topics, Raft, offsets) and must stay first. If it
+  fails, the broker stops.
+- **A failing disk** (an I/O error on append, fsync or roll) takes that dir offline with its
+  partitions. Nothing that hit the error is acknowledged. Those replicas leave the ISR and other
+  in-sync replicas lead. Repair the disk and restart the node: the replicas catch up and rejoin.
+- **A lost disk**: mount the new one, remove the old dir's line from `<first dir>/log-dirs`, and
+  restart. The node refetches the lost replicas from their leaders.
+- **Move a replica between dirs** online with `kafka-reassign-partitions.sh` and `log_dirs`, and
+  see where replicas are with `kafka-log-dirs.sh --describe`.
+- One dir works as before. `--data-dir` and `--data-dirs` are alternatives.
+
+`tests/jbod.sh` runs 3 nodes with 2 dirs each and fails one dir under acks=all load: no
+acknowledged record lost, its partitions led elsewhere, the node serving its other dir.
+
+## Disk space
+
+When a data dir's disk has less than `--min-free-disk-bytes` free (default 256 MiB), produce to
+partitions on that disk gets `KAFKA_STORAGE_ERROR`, which clients retry, until space frees up.
+Followers pause fetching rather than fill the disk. Retention and compaction keep running.
+Nothing is corrupted and no restart is needed.
+
+## Durability modes
+
+By default every acknowledged write is fsynced on the leader and on every in-sync follower. Two
+opt-in settings change how that happens:
+
+- **`flush.messages` (topic config)**: above 1, a topic acknowledges before fsync and relies on
+  replication, as Kafka does by default. Records acknowledged in the last `flush.ms` can be lost
+  only if every in-sync replica loses power before its next fsync.
+- **`--durability-log journal` (broker flag)**: batches also go to one journal file per node, and
+  only that file is fsynced before the ack, once for all partitions in a round. Segments are
+  fsynced in the background and the journal is replayed on start. Under heavy load (more than
+  8 produce requests waiting) new batches skip the journal and use the normal per-partition
+  fsync. The default, `partition`, is unchanged. Design:
+  [docs/design/journal.md](https://github.com/vayumq/vayumq/blob/main/docs/design/journal.md).
+
+## Monitoring
+
+Start every node with the read-only admin port and scrape it with Prometheus:
+
+```sh
+vayu start --admin 0.0.0.0:9644 --ssl-cert node.pem --ssl-key node.key ...
+```
+
+- `GET /metrics` (Prometheus) and JSON `/v1/overview`, `/v1/schedule` and `/v1/live`.
+- A non-loopback address needs HTTPS (`--ssl-cert`, `--ssl-key`) and a login with a SASL user,
+  unless `--admin-insecure-no-auth` (trusted networks only). With `--authorizer` the caller needs
+  DESCRIBE on the cluster.
+- Watch at least: `vayu_under_replicated_partitions`, `vayu_offline_partitions`,
+  `vayu_disk_free_bytes`, `vayu_produce_latency_seconds`, `vayu_isr_shrinks_total`,
+  `vayu_quota_throttled_total`. The active controller reports partition health; each broker
+  reports its own traffic and the lag of the groups it coordinates.
+
+A Grafana dashboard ships in the main repository under `deploy/grafana/`.
+
+## Recover from lost nodes
+
+These commands are for nodes that are gone for good, disk and all. A node that only restarts
+needs nothing. A node that comes back with an **empty disk under the same id** needs only this,
+after you start it with its usual command line:
+
+```sh
+vayu cluster add-node 2 host2:9193 -b host1:9092    # add --broker-only for a broker-only node
+```
+
+It fetches its partitions again and rejoins each ISR (`tests/disk-loss.sh`).
+
+### A minority of the voters is lost
+
+For example 2 of 5. The controller still works:
+
+```sh
+vayu cluster recover --dead 2,3 --dry-run   # what happens to each partition
+vayu cluster recover --dead 2,3             # asks before anything can lose records
+```
+
+- A partition that still has a live in-sync replica keeps its leader and data, and gets new
+  replicas on the live nodes. Nothing is lost.
+- A partition whose in-sync replicas were all on the lost nodes elects a surviving replica that
+  was out of sync, or starts empty if no replica survived. Records it never received are lost.
+  The dry run lists these first.
+- The lost nodes are then removed from the cluster. Each must have been down for a whole session
+  (5 s); the command refuses a node that is alive.
+
+### A majority of the voters is lost
+
+For example 2 of 3. The survivors can no longer agree on anything. On the survivor with the most
+recent metadata (the command prints its last log id):
+
+```sh
+# stop node 1, then:
+vayu cluster force-quorum --data-dir /var/lib/vayu --node-id 1 --voters 1
+# start node 1 as before; it becomes the controller
+vayu cluster recover --dead 2,3
+# add new nodes with --join and vayu cluster add-node
+```
+
+Metadata changes that only the lost nodes had committed (a topic created in the last moments) are
+lost. If several survivors remain, run `force-quorum` on each with the same `--voters`.
+
+<Aside type="danger">
+Never start a lost node with its old data. Empty its data directory and add it again with
+`--join` and `vayu cluster add-node`.
+</Aside>
+
+`tests/majority-loss.sh` runs both procedures on 5 nodes, including an old node coming back.

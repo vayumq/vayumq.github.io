@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" width="900" height="450" role="img" aria-labelledby="t">
+  <title id="t">acks=all: the leader appends, followers fetch and fsync, the high watermark moves, then the producer gets its ack</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; }
+    .b { font-size: 13px; }
+    .s { font-size: 11px; }
+    .t { font-size: 12px; }
+    .box { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .c { fill: #E9F6EE; stroke: #111; stroke-width: 1.5; }
+    .ln { stroke: #111; stroke-width: 1.5; fill: none; }
+  </style>
+  <rect x="0" y="0" width="900" height="450" rx="16" fill="#fff"/>
+
+  <rect class="box" x="30" y="70" width="150" height="80" rx="10"/>
+  <text x="105" y="104" class="b" text-anchor="middle">producer</text>
+  <text x="105" y="124" class="s" text-anchor="middle">acks=all</text>
+
+  <line class="ln" x1="180" y1="92" x2="237" y2="92" marker-end="url(#a)"/>
+  <text x="208" y="84" class="s" text-anchor="middle">1</text>
+  <line class="ln" x1="240" y1="132" x2="183" y2="132" marker-end="url(#a)"/>
+  <text x="208" y="150" class="s" text-anchor="middle">4</text>
+
+  <!-- leader -->
+  <rect x="240" y="50" width="330" height="110" rx="12" fill="#fff" stroke="#111" stroke-width="1.5"/>
+  <text x="256" y="74" class="b" font-weight="600">leader, node 1</text>
+  <g class="s" text-anchor="middle" fill="#555">
+    <text x="274" y="96">0</text><text x="310" y="96">1</text><text x="346" y="96">2</text><text x="382" y="96">3</text>
+    <text x="418" y="96">4</text><text x="454" y="96">5</text><text x="490" y="96">6</text><text x="526" y="96">7</text>
+  </g>
+  <g>
+    <rect class="c" x="258" y="102" width="32" height="30" rx="5"/><rect class="c" x="294" y="102" width="32" height="30" rx="5"/>
+    <rect class="c" x="330" y="102" width="32" height="30" rx="5"/><rect class="c" x="366" y="102" width="32" height="30" rx="5"/>
+    <rect class="c" x="402" y="102" width="32" height="30" rx="5"/><rect class="c" x="438" y="102" width="32" height="30" rx="5"/>
+    <rect class="box" x="474" y="102" width="32" height="30" rx="5"/><rect class="box" x="510" y="102" width="32" height="30" rx="5"/>
+  </g>
+  <text x="508" y="150" class="s" text-anchor="middle">new batch</text>
+
+  <!-- follower 2 -->
+  <rect x="240" y="200" width="330" height="80" rx="12" fill="#fff" stroke="#111" stroke-width="1.5"/>
+  <text x="256" y="222" class="b">follower, node 2</text>
+  <g>
+    <rect class="c" x="258" y="236" width="32" height="30" rx="5"/><rect class="c" x="294" y="236" width="32" height="30" rx="5"/>
+    <rect class="c" x="330" y="236" width="32" height="30" rx="5"/><rect class="c" x="366" y="236" width="32" height="30" rx="5"/>
+    <rect class="c" x="402" y="236" width="32" height="30" rx="5"/><rect class="c" x="438" y="236" width="32" height="30" rx="5"/>
+    <rect class="box" x="474" y="236" width="32" height="30" rx="5"/><rect class="box" x="510" y="236" width="32" height="30" rx="5"/>
+  </g>
+
+  <!-- follower 3 -->
+  <rect x="240" y="310" width="330" height="80" rx="12" fill="#fff" stroke="#111" stroke-width="1.5"/>
+  <text x="256" y="332" class="b">follower, node 3</text>
+  <g>
+    <rect class="c" x="258" y="346" width="32" height="30" rx="5"/><rect class="c" x="294" y="346" width="32" height="30" rx="5"/>
+    <rect class="c" x="330" y="346" width="32" height="30" rx="5"/><rect class="c" x="366" y="346" width="32" height="30" rx="5"/>
+    <rect class="c" x="402" y="346" width="32" height="30" rx="5"/><rect class="c" x="438" y="346" width="32" height="30" rx="5"/>
+  </g>
+  <text x="508" y="366" class="s" text-anchor="middle" fill="#555">fetching</text>
+
+  <!-- high watermark -->
+  <line x1="472" y1="86" x2="472" y2="396" stroke="#23A55F" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="472" y="414" class="s" text-anchor="middle" fill="#1a7a46">high watermark = 6</text>
+
+  <!-- fetch arrows -->
+  <path class="ln" d="M570,110 H610 V361 H573" marker-end="url(#a)"/>
+  <path class="ln" d="M610,251 H573" marker-end="url(#a)"/>
+  <text x="618" y="190" class="s">2</text>
+
+  <!-- steps -->
+  <g class="t">
+    <text x="650" y="80">1  produce: the leader</text>
+    <text x="650" y="98">   appends and fsyncs 6-7</text>
+    <text x="650" y="130">2  followers fetch, append</text>
+    <text x="650" y="148">   byte for byte, fsync</text>
+    <text x="650" y="180">3  high watermark = lowest</text>
+    <text x="650" y="198">   fsynced log end in the ISR</text>
+    <text x="650" y="230">4  ack once the high</text>
+    <text x="650" y="248">   watermark passes 7</text>
+  </g>
+  <rect class="c" x="650" y="296" width="16" height="16" rx="4"/>
+  <text x="674" y="309" class="s">committed: consumers see it</text>
+  <rect class="box" x="650" y="324" width="16" height="16" rx="4"/>
+  <text x="674" y="337" class="s">written, not committed yet</text>
+  <text x="650" y="372" class="s" fill="#555">min.insync.replicas=2: with</text>
+  <text x="650" y="388" class="s" fill="#555">one replica left, acks=all fails</text>
+  <text x="650" y="404" class="s" fill="#555">instead of acking</text>
+</svg>

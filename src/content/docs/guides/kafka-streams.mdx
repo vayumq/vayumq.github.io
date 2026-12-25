@@ -1,0 +1,63 @@
+---
+title: Kafka Streams
+description: Run Kafka Streams apps on VayuMQ unchanged, including exactly_once_v2, state stores, changelogs and repartition topics.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kafka Streams is Apache Kafka®'s Java library for stream processing: joins, aggregations and
+windowed counts that keep their state in local stores backed by topics. It needs nothing special
+from the broker beyond the Kafka protocol, and it runs on VayuMQ unchanged. Use this page to
+check the settings for a VayuMQ cluster.
+
+## Configure an app
+
+Point `bootstrap.servers` at VayuMQ. For exactly-once processing, use `exactly_once_v2`:
+
+```java
+Properties p = new Properties();
+p.put(StreamsConfig.APPLICATION_ID_CONFIG, "order-totals");
+p.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "host1:9092,host2:9092,host3:9092");
+p.put(StreamsConfig.PROCESSING_GUARANTEE_CONFIG, StreamsConfig.EXACTLY_ONCE_V2);
+p.put(StreamsConfig.REPLICATION_FACTOR_CONFIG, 3);   // internal topics: changelogs, repartition
+
+StreamsBuilder b = new StreamsBuilder();
+b.stream("orders", Consumed.with(Serdes.String(), Serdes.String()))
+ .groupByKey()
+ .count()
+ .toStream()
+ .to("order-counts", Produced.with(Serdes.String(), Serdes.Long()));
+
+new KafkaStreams(b.build(), p).start();
+```
+
+What VayuMQ provides for it:
+
+- **Transactions (KIP-890, V2)** for `exactly_once_v2`: output records, changelog writes and input
+  offsets commit together. See [transactions](/guides/transactions/).
+- **Compacted topics** for changelogs, so a restarted instance restores its state stores.
+- **DeleteRecords**, which Streams uses to purge consumed records from repartition topics.
+- **Consumer groups**, classic or the KIP-848 consumer protocol, for task assignment.
+- **`read_committed`** fetches up to the last stable offset.
+
+On a cluster, set `replication.factor` to 3 so internal topics survive a node loss like your
+other topics. On a single node, leave it at the default.
+
+## Tested under failure
+
+`tests/streams-eos.sh` runs two instances of a Streams app on a 3-node cluster. The app re-keys a
+topic through a repartition topic into a count and sum state store with a changelog. Meanwhile
+the script kill -9s, in turn, an app instance (restarted with an empty state dir, so it restores
+from the changelog), the transaction coordinator and the leader of an output partition. A
+`read_committed` consumer must then see, for every key, the counts 1, 2, 3 and so on exactly
+once, and the exact final count and sum. It also checks that Streams purged its repartition
+topic with DeleteRecords.
+
+```sh
+tests/streams-eos.sh     # in the main repository; needs Docker
+```
+
+<Aside type="caution" title="Not supported yet">
+The new Streams rebalance protocol, Kafka Streams groups (KIP-1071, `group.protocol=streams`), is
+not implemented. Streams apps use the regular consumer group protocol, which is the default.
+</Aside>

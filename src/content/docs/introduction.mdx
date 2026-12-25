@@ -1,50 +1,77 @@
 ---
 title: Introduction
-description: What VayuMQ is, why it exists, and what state it is in today.
+description: What VayuMQ is, what it is for, and what state it is in at 0.7.0.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import Figure from '../../components/Figure.astro';
 
-**VayuMQ** is a native, open-source, Kafka-compatible message broker written in Rust. It speaks the Kafka wire protocol, so existing Kafka applications in any language work by changing one address. It is not a wrapper, fork or mirror of Kafka: the server, storage, consumer groups, security and everything else are VayuMQ's own code. The Kafka protocol codec (`crates/vayumq-protocol`, VayuMQ's maintained copy of kafka-protocol-rs) is used only to encode and decode the wire format.
+**VayuMQ is a data streaming platform that speaks the Apache Kafka® protocol.** It is the system
+in the middle of your real-time data: services, databases and devices write events to it, and
+other services, warehouses, stream processors and AI agents read them, in order, as often as
+they need.
 
-> **All your event data in one open binary.** Kafka-compatible streaming, queues, scheduled messages, database change capture, a schema registry and an HTTP proxy, safe by default.
+It is one open-source binary, `vayu`, written in Rust. It is not a wrapper or fork of Kafka: the
+server, storage, replication, consumer groups and security are VayuMQ's own code. Your Kafka
+applications connect by changing one address.
 
-## Simple. Fast. Proven.
+<Figure src="architecture.svg" alt="Sources (order service, payment service, Postgres CDC, devices, HTTP clients) write to a three-node VayuMQ cluster with partition leaders and followers and a Raft metadata quorum; microservices, Kafka Streams apps, a warehouse, a search index and AI agents read from it." caption="Where VayuMQ sits: between the systems that produce events and the systems that use them." />
 
-- **Simple.** One binary, `vayu`, is the broker, the command-line client and the benchmark. No JVM. Defaults are safe, so there is nothing to tune before you start.
-- **Fast.** No garbage-collection pauses. Record batches are stored exactly as the client sent them, requests on a connection are pipelined, and fsyncs are grouped so many produces share one.
-- **Proven.** Every claim is backed by a test anyone can rerun: a five-client compatibility matrix, kill -9 crash tests and protocol fuzzing. See [Testing & proof](/internals/testing/).
+## When to use it
 
-## Why another broker?
+- **Event-driven microservices.** Orders, payments and inventory events between services.
+- **Change data capture.** Database changes into a warehouse, lake or search index, with
+  [VayuMQ Connect](/guides/connect/) or Debezium.
+- **Stream processing.** Kafka Streams apps, including exactly-once (`exactly_once_v2`).
+- **Log, metrics and clickstream pipelines.** High-volume append-only data with retention.
+- **Payments and ledgers.** Events that must not be lost: writes are on disk before they are
+  acknowledged, and every release is tested with crashes and network faults.
+- **IoT and telemetry ingestion.** Many producers, many partitions, consumers at their own pace.
+- **AI agents on live data.** Agents read and diagnose topics through [MCP](/guides/mcp/).
 
-Teams usually run several systems for event data: Kafka for streams, a separate service for delayed jobs (retries, reminders, timeouts), Kafka Connect for moving data in and out, a schema registry. Each one has to be installed, secured, monitored and upgraded. On top of that, the default settings of popular brokers acknowledge writes before they are on stable storage.
+## What you get
 
-VayuMQ starts from the other end:
-
-| You need | With VayuMQ |
+| You need | VayuMQ |
 |---|---|
-| Kafka-compatible streaming | Any Kafka client, unchanged ([compatibility](/guides/kafka-compatibility/)) |
-| Delayed delivery (retries, reminders) | Built in: produce to `vayu.schedule` with two headers ([scheduled topics](/guides/scheduled-topics/)) |
-| Job queues | Kafka share groups (KIP-932): per-record acknowledgement, retries with backoff ([share groups](/guides/share-groups/)) |
-| Exactly-once | Kafka transactions and Kafka Streams exactly-once ([transactions](/guides/transactions/)) |
-| Database change capture | Built-in Postgres CDC, no Connect cluster ([CDC](/guides/cdc/)) |
-| A schema registry | Built in, Confluent-compatible REST API, Avro, Protobuf and JSON Schema ([Schema Registry](/guides/schema-registry/)) |
-| Produce and consume over HTTP | Built-in REST Proxy v2 API ([HTTP Proxy](/guides/http-proxy/)) |
-| Kafka Connect and MirrorMaker 2 | Work, including the compacted topics Connect keeps its state in ([compaction](/guides/compaction-connect/)) |
-| Let AI agents read your topics | Built-in MCP server ([MCP](/guides/mcp/)) |
-| A UI and metrics | Built-in web console and Prometheus `/metrics` ([console](/guides/console/)) |
-| Durability | Every produce is fsynced before it is acknowledged, whatever `acks` says |
+| Kafka clients and tools, unchanged | Kafka 4.x protocol, 64 APIs ([compatibility](/guides/kafka-compatibility/)) |
+| No data loss when a node dies | 3 replicas, `acks=all`, fsync before ack by default ([cluster](/guides/cluster/)) |
+| Few moving parts | One binary per node. No JVM, no ZooKeeper, no separate controller |
+| Day-2 operations | Rolling upgrades with rollback, auto-repair, maintenance mode, broker-only nodes, several disks per broker ([operations](/guides/operations/)) |
+| Exactly-once | Transactions and Kafka Streams `exactly_once_v2` ([transactions](/guides/transactions/), [Kafka Streams](/guides/kafka-streams/)) |
+| Work queues | Kafka share groups, KIP-932 ([share groups](/guides/share-groups/)) |
+| Delayed delivery (retries, timeouts) | Produce to `vayu.schedule` with two headers ([scheduled topics](/guides/scheduled-topics/)) |
+| Schemas | Built-in Schema Registry, Confluent-compatible API ([Schema Registry](/guides/schema-registry/)) |
+| HTTP access | Built-in REST Proxy v2 API ([HTTP Proxy](/guides/http-proxy/)) |
+| Security review | TLS, mTLS, SASL PLAIN, SCRAM, OAUTHBEARER, Kerberos, ACLs, quotas, delegation tokens, audit log ([security](/guides/security/)) |
+| Connectors | Kafka Connect and MirrorMaker 2 run unchanged ([Kafka Connect](/guides/compaction-connect/)); VayuMQ Connect for Postgres CDC and about 140 inputs and outputs ([VayuMQ Connect](/guides/connect/)) |
+| A UI and metrics | VayuMQ Console ([console](/guides/console/)) and Prometheus metrics on the admin port |
+
+## The VayuMQ programs
+
+| Program | What it does | Status |
+|---|---|---|
+| `vayu` | The broker, the command-line client, the benchmark and the MCP server | Open source, AGPL-3.0 |
+| `vayu-console` | Web console for VayuMQ and other Kafka-compatible clusters | Early access |
+| `vayu-connect` | Exactly-once Postgres change data capture into topics | Early access |
+| `vayu-flow` | Pipelines between topics and other systems, built on Bento | Early access |
+
+Until 0.5 the console and Postgres CDC ran inside the broker. Since 0.6 they are separate
+programs, so the broker stays one focused process. `vayu console`, `vayu start --console` and
+`vayu cdc` now only print where they moved.
 
 ## Current status
 
-<Aside type="caution" title="Early release">
-Every acknowledged write is fsynced to disk and survives `kill -9`. Replication across 3+ nodes is tested with kill -9 failover, network partitions, lost disks, lost majorities and Jepsen's Kafka test suite, all on one machine so far: testing across separate servers and a multi-day soak are in progress. See the [roadmap](/project/roadmap/) and the [known gaps](/guides/kafka-compatibility/#known-gaps).
+<Aside type="note" title="0.7.0 is ready for production pilots">
+Single nodes and clusters are tested for every release: kill -9, failover, network partitions,
+controlled restarts, auto-repair, rolling upgrades with rollback and Jepsen's Kafka test suite.
+A 3-day soak on AWS (0.4.0 build) acknowledged 51,840,315 records and read every one back, 0 lost.
+Not proven yet: an independent Jepsen analysis and a multi-day soak of 0.7 itself. Not supported
+yet: Kafka Streams groups (KIP-1071) and tiered storage. See [testing](/internals/testing/) and the
+[known gaps](/guides/kafka-compatibility/#known-gaps).
 </Aside>
-
-What works today: produce and fetch with idempotent producers; transactions and exactly-once; classic and KIP-848 consumer groups; share groups (queues); admin APIs; retention and log compaction; TLS, SASL (PLAIN, SCRAM-SHA-256/512, OAUTHBEARER), ACLs, quotas and audit events; scheduled topics; built-in Postgres CDC; replication with automatic failover, racks, follower fetching, maintenance mode, auto-repair and recovery from lost nodes; Schema Registry; HTTP Proxy; the MCP server; the web console and Prometheus metrics. Kafka Connect, MirrorMaker 2 and Kafka Streams run end to end.
 
 ## Next steps
 
 - [Quickstart](/quickstart/): run a broker and send your first records.
-- [Concepts](/concepts/): topics, partitions, offsets and groups in plain language.
-- [Architecture](/internals/architecture/): how a write becomes durable, drawn from the code.
+- [Concepts](/concepts/): topics, partitions, replication and groups in plain language.
+- [Run a cluster](/guides/cluster/): three nodes that survive the loss of one.

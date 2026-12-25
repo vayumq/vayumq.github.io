@@ -1,42 +1,59 @@
 ---
-title: Run a 3-node cluster
-description: Replicate every partition across three VayuMQ nodes so a lost node loses no acknowledged data. Same binary, two extra flags.
+title: Run a cluster
+description: Run VayuMQ on three or more nodes so a lost node loses no acknowledged data. Mutual TLS between nodes, racks, adding and removing nodes.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Steps } from '@astrojs/starlight/components';
+import Figure from '../../../components/Figure.astro';
+
+Run a cluster when you need data to survive the loss of a machine. Each partition is copied to
+three nodes, and with the defaults a write acknowledged with `acks=all` is on disk on at least two
+of them. The cluster keeps serving when any one node is lost.
 
 A VayuMQ cluster is the same `vayu` binary on every node with two extra flags. There is no
-ZooKeeper and no separate controller: the nodes elect one among themselves (Raft), and every
-partition is copied to three nodes. With the defaults, a write acknowledged with `acks=all` is on
-disk on at least two nodes, and the cluster keeps working when any one node is lost.
-
-<Aside type="caution">
-Replication is proven by the kill -9, network-partition and Jepsen tests below, but it has not had
-wide use yet. Scheduled topics, built-in CDC and share groups all work in cluster mode. Read
-[what is not done yet](https://github.com/vayumq/vayumq/blob/main/docs/replication.md#not-done-yet-honest-list).
-</Aside>
+ZooKeeper and no separate controller service: the nodes elect a controller among themselves with
+Raft, the same design as Apache Kafka® in KRaft mode.
 
 ## Three nodes on three machines
 
-On each machine, with its own `--node-id` and `--advertised-host`:
+<Steps>
 
-```sh
-# host1
-vayu start --node-id 1 --advertised-host host1 --data-dir /var/lib/vayu \
-  --peers 1@host1:9193,2@host2:9193,3@host3:9193
+1. **Start every node** with its own `--node-id` and `--advertised-host`, and the same `--peers`
+   list:
 
-# host2
-vayu start --node-id 2 --advertised-host host2 --data-dir /var/lib/vayu \
-  --peers 1@host1:9193,2@host2:9193,3@host3:9193
+    ```sh
+    # host1
+    vayu start --node-id 1 --advertised-host host1 --data-dir /var/lib/vayu \
+      --peers 1@host1:9193,2@host2:9193,3@host3:9193
 
-# host3
-vayu start --node-id 3 --advertised-host host3 --data-dir /var/lib/vayu \
-  --peers 1@host1:9193,2@host2:9193,3@host3:9193
-```
+    # host2
+    vayu start --node-id 2 --advertised-host host2 --data-dir /var/lib/vayu \
+      --peers 1@host1:9193,2@host2:9193,3@host3:9193
 
-- Clients connect on 9092 as usual (`--listen`), to any node: `bootstrap.servers=host1:9092,host2:9092,host3:9092`.
-- `--peers` lists every node with its **internal** address (Raft and replication), the same list on every node.
-- Secure port 9193 with mutual TLS (next section). Without it, the port is unencrypted and unauthenticated, and VayuMQ warns at startup: keep it on a private network.
+    # host3
+    vayu start --node-id 3 --advertised-host host3 --data-dir /var/lib/vayu \
+      --peers 1@host1:9193,2@host2:9193,3@host3:9193
+    ```
+
+    Start them in any order. `--peers` lists every node with its **internal** address (Raft and
+    replication traffic, port 9193 here). Clients still connect on 9092 (`--listen`).
+
+2. **Check the cluster:**
+
+    ```sh
+    vayu cluster status -b host1:9092
+    ```
+
+3. **Point clients at all three nodes:** `bootstrap.servers=host1:9092,host2:9092,host3:9092`.
+   Topics get replication factor 3 and `min.insync.replicas=2` unless you ask otherwise
+   (`--default-replication-factor` changes the default).
+
+</Steps>
+
+<Aside type="caution">
+Without certificates the internal port is unencrypted and unauthenticated, and VayuMQ warns at
+startup. Keep it on a private network, or turn on mutual TLS (next section).
+</Aside>
 
 ## Secure node-to-node traffic (mutual TLS)
 
@@ -48,13 +65,21 @@ vayu start --node-id 1 --peers 1@host1:9193,2@host2:9193,3@host3:9193 \
   --authorizer --super-users "User:CN=node1;User:CN=node2;User:CN=node3;User:admin"
 ```
 
-- Every connection between nodes is TLS, and **both sides must show a certificate the cluster CA signed**. Others are refused before any request is read.
-- Each node certificate needs its `--peers` host name or IP in the subjectAltName, and both `serverAuth` and `clientAuth` extended key usage.
-- With `--authorizer`, a node's principal (`User:<certificate subject>`) must also be a super user or be allowed `ClusterAction` on the cluster, as in Kafka. Prefer `--super-users` for nodes: it doesn't depend on ACLs that travel over this same port.
-- If you already pass `--ssl-cert`, `--ssl-key` and `--ssl-ca` for clients, nodes reuse them unless you give `--cluster-ssl-*`. A separate CA for nodes is safer: then a client certificate can never pass for a node.
-- Start the nodes in any order. Topics get replication factor 3 and `min.insync.replicas=2` unless you ask otherwise (`--default-replication-factor` changes the default).
+- Every connection between nodes is TLS, and **both sides must show a certificate the cluster CA
+  signed**. Others are refused before any request is read.
+- Each node certificate needs its `--peers` host name or IP in the subjectAltName, and both
+  `serverAuth` and `clientAuth` extended key usage.
+- With `--authorizer`, a node's principal (`User:<certificate subject>`, after
+  `--ssl-principal-mapping-rules`) must be a super user or be allowed `ClusterAction` on the
+  cluster, as in Kafka. Prefer `--super-users` for nodes: it doesn't depend on ACLs that travel
+  over this same port.
+- If you pass `--ssl-cert`, `--ssl-key` and `--ssl-ca` for clients, nodes reuse them unless you
+  give `--cluster-ssl-*`. A separate CA for nodes is safer: a client certificate can then never
+  pass for a node.
+- Behind NAT or a proxy, bind the internal port with `--cluster-listen 0.0.0.0:9193` while
+  `--peers` keeps the address the other nodes dial.
 
-## Three nodes on one machine (to try it)
+## Try three nodes on one machine
 
 ```sh
 P=1@127.0.0.1:9193,2@127.0.0.1:9293,3@127.0.0.1:9393
@@ -66,114 +91,22 @@ vayu topic create orders --partitions 3 -b localhost:9192
 vayu topic describe orders -b localhost:9192
 ```
 
-```
+```text
 Topic: orders  TopicId: 463e6221-...  PartitionCount: 3  ReplicationFactor: 3  Configs: min.insync.replicas=2
     Topic: orders  Partition: 0  Leader: 3  Replicas: 3,1,2  Isr: 3,1,2
     Topic: orders  Partition: 1  Leader: 1  Replicas: 1,2,3  Isr: 1,2,3
     Topic: orders  Partition: 2  Leader: 2  Replicas: 2,3,1  Isr: 2,3,1
 ```
 
+Now kill a node and watch the data survive:
+
 ```sh
 seq 1 1000 | vayu produce orders --acks all -b localhost:9192
-kill -9 %1     # lose node 1; within ~5 s partition 1 gets a new leader
+kill -9 %1     # lose node 1; within about 5 s partition 1 gets a new leader
 vayu topic describe orders -b localhost:9292
 vayu consume orders --from-beginning --timeout-ms 3000 -b localhost:9292 | wc -l    # 1000
 vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir /tmp/vayu1 &   # it catches up and rejoins the ISR
 ```
-
-## Add, remove and rebalance nodes
-
-Add a node: start it with an empty data directory and `--join`, then add it from anywhere.
-
-```sh
-# on host4
-vayu start --node-id 4 --peers 4@host4:9193 --join --data-dir /data
-# from anywhere
-vayu cluster add-node 4 host4:9193 -b host1:9092
-vayu cluster status -b host1:9092
-```
-
-The node joins as a learner, catches up, then becomes a voter. Running the command twice is safe.
-
-Move partitions onto it with Kafka's own tool. `--throttle` limits only replicas that are still
-catching up, so `acks=all` writes are never slowed:
-
-```sh
-kafka-reassign-partitions.sh --bootstrap-server host1:9092 \
-  --reassignment-json-file plan.json --execute --throttle 50000000
-kafka-reassign-partitions.sh --bootstrap-server host1:9092 \
-  --reassignment-json-file plan.json --verify   # also clears the throttle
-```
-
-Leaders move back to their preferred node every 5 minutes on their own, or now with
-`kafka-leader-election.sh --election-type PREFERRED --all-topic-partitions`.
-
-Remove a node: `remove-node` first moves every replica off it, then takes it out of the quorum.
-Stop the process afterwards.
-
-```sh
-vayu cluster remove-node 1 -b host2:9092 --throttle 50000000
-```
-
-It refuses to remove the last node, or one whose removal would lose the quorum.
-
-Changed your mind during a drain, or pressed Ctrl-C? `vayu cluster cancel-remove 1 -b host2:9092`
-stops the moves off node 1 and clears its throttle (new in 0.5). The node stays a voter and a broker; replicas
-that already moved stay where they are.
-
-When the disk has less than `--min-free-disk-bytes` free (default 256 MiB), writes get
-`KAFKA_STORAGE_ERROR`, which clients retry, until space frees up. Nothing is corrupted and no
-restart is needed.
-
-## Maintenance mode
-
-*New in 0.5 (on main; released with 0.5.0).*
-
-For a planned restart (kernel patch, disk swap), move leadership off a node first. Its replicas
-and quorum membership stay in place:
-
-```sh
-vayu cluster maintenance on 2 -b host1:9092    # waits (--timeout, default 60 s) for zero leaders
-# restart node 2, wait for its replicas to catch up
-vayu cluster maintenance off 2 -b host1:9092
-```
-
-One node at a time. Entry is refused unless every partition on the node has another in-sync
-replica to lead and the other voters keep a live majority. A node in maintenance gets no new
-replicas and never leads. The Brokers page and the `vayu_broker_maintenance` gauge show the state.
-
-## Recover from lost nodes
-
-*New in 0.5 (on main; released with 0.5.0).*
-
-For nodes that are gone for good (disk and all). A node that only restarts, or comes back with
-an empty disk under the same id, needs neither command: start it and run `vayu cluster add-node`.
-
-**A minority of the nodes is lost** (for example 2 of 5). The controller still works:
-
-```sh
-vayu cluster recover --dead 2,3 --dry-run   # what happens to each partition
-vayu cluster recover --dead 2,3             # asks before anything can lose records
-```
-
-Partitions that still have an in-sync replica keep their leader and data and get new replicas on
-the live nodes: nothing is lost. A partition whose in-sync replicas were all on the lost nodes
-elects an out-of-sync survivor (unclean), or starts empty if no replica survived; the dry run lists
-these first. The lost nodes are then removed from the cluster.
-
-**A majority is lost** (for example 2 of 3). The survivors can no longer agree on anything, so
-on the survivor with the most recent metadata:
-
-```sh
-# stop node 1, then:
-vayu cluster force-quorum --data-dir /var/lib/vayu --node-id 1 --voters 1
-# start node 1 as before; it becomes the controller
-vayu cluster recover --dead 2,3
-# add new nodes with --join and vayu cluster add-node
-```
-
-Metadata changes that only the lost nodes had committed (a topic created in the last moments)
-are lost. **Never start a lost node with its old data**: empty its data directory and add it again.
 
 ## Racks and availability zones
 
@@ -183,49 +116,113 @@ Give each node its zone. New partitions then put their replicas in as many zones
 vayu start --node-id 1 --broker-rack az1 ...   # likewise az2, az3 on the other nodes
 ```
 
-To save cross-zone traffic, let consumers read from a replica in their own zone (KIP-392):
-start the nodes with `--replica-selector rack-aware` and set `client.rack=az2` in the consumer.
-If that replica fails, the consumer goes back to the leader by itself.
+Surviving the loss of a whole zone also needs the Raft voters in at least three zones.
 
-## Restarts and repairs
+To save cross-zone traffic, let consumers read from a replica in their own zone (KIP-392): start
+the nodes with `--replica-selector rack-aware` and set `client.rack=az2` in the consumer. If that
+replica fails, the consumer goes back to the leader by itself.
 
-Stop a node with SIGTERM (`systemctl stop`, `kubectl delete pod`, Ctrl-C), not `kill -9`: it hands
-its partitions to other replicas first, so a rolling restart pauses each partition for about a
-second. Restart the controller last.
+<Figure src="cluster-topology.svg" alt="Three racks, az1 to az3. Each rack has one voter node (nodes 1 to 3, node 1 is the controller) and two broker-only nodes (4 to 9). The voters are linked as the Raft quorum." caption="A larger cluster: three voters, one per rack, and broker-only nodes that store partitions without voting." />
 
-If a node dies for good, `--auto-repair-after-secs 900` on every node makes the controller give
-each of its partitions a new replica on a live node once it has been down 15 minutes, without
-anyone running `kafka-reassign-partitions.sh`. If the node comes back later, it is no longer a
-replica of those partitions and drops their data. Off by default.
+## Add a node
+
+Start the new node with an empty data directory and `--join`, then add it from anywhere:
+
+```sh
+# on host4
+vayu start --node-id 4 --peers 4@host4:9193 --join --data-dir /var/lib/vayu
+# from anywhere
+vayu cluster add-node 4 host4:9193 -b host1:9092
+vayu cluster status -b host1:9092
+```
+
+The node joins as a learner, catches up, then becomes a voter. Running the command twice is safe.
+
+### Broker-only nodes
+
+A large cluster wants a small quorum (3 or 5 voters) and many nodes that only store and serve
+partitions, as Kafka's `process.roles=broker`. Add those with `--broker-only`:
+
+```sh
+vayu cluster add-node 5 host5:9193 --broker-only -b host1:9092
+```
+
+A broker-only node gets replicas and leads partitions like any other, but it never votes and is
+never elected controller, so losing any number of them never affects the quorum. `vayu cluster
+status` lists them separately.
+
+- **Promote** to voter: `vayu cluster add-node 5 host5:9193` on the broker-only node.
+- **Demote** a voter: `vayu cluster add-node 2 host2:9193 --broker-only`. Refused unless the
+  remaining voters have a live majority.
+- Needs metadata level 9, so every node must run 0.7 (see [rolling upgrades](/guides/operations/#rolling-upgrades-and-rollback)).
+
+Keep an odd number of voters: an even count tolerates no more failures than one less.
+
+## Move partitions onto new nodes
+
+Use Kafka's own tool. `--throttle` limits only replicas that are still catching up, so
+`acks=all` writes are never slowed:
+
+```sh
+kafka-reassign-partitions.sh --bootstrap-server host1:9092 \
+  --reassignment-json-file plan.json --execute --throttle 50000000
+kafka-reassign-partitions.sh --bootstrap-server host1:9092 \
+  --reassignment-json-file plan.json --verify   # also clears the throttle
+```
+
+Leaders move back to their preferred node every 5 minutes on their own
+(`--auto-leader-rebalance-enable`, `--leader-imbalance-check-interval-seconds`), or now with
+`kafka-leader-election.sh --election-type PREFERRED --all-topic-partitions`.
+
+## Remove a node
+
+`remove-node` first moves every replica off the node, then takes it out of the quorum. Stop the
+process afterwards.
+
+```sh
+vayu cluster remove-node 1 -b host2:9092 --throttle 50000000
+```
+
+It refuses to remove the last voter, or one whose removal would lose the quorum. If it is
+interrupted, run it again and it continues (`--timeout-secs`, default 3600).
+
+Changed your mind during a drain, or pressed Ctrl-C? This stops the moves off node 1 and clears
+its throttle. The node stays a member; replicas that already moved stay where they are:
+
+```sh
+vayu cluster cancel-remove 1 -b host2:9092
+```
 
 ## What happens when a node dies
 
 1. The node stops heartbeating. After 5 s the controller fences it.
-2. Every partition it led gets a new leader from its in-sync replicas; the node leaves every ISR.
-   Clients get `NOT_LEADER_OR_FOLLOWER`, refresh metadata and carry on (standard Kafka client
+2. Every partition it led gets a new leader from its in-sync replicas, and the node leaves every
+   ISR. Clients get `NOT_LEADER_OR_FOLLOWER`, refresh metadata and carry on (standard Kafka client
    behaviour; idempotent producers neither lose nor duplicate records).
 3. When it comes back it catches up on metadata, then on data (a log that diverged from the new
    leader is truncated first), and rejoins the ISR.
 
-With two of three nodes down, `acks=all` writes fail (`NOT_ENOUGH_REPLICAS` or a timeout) instead
-of being acknowledged by one node. That is `min.insync.replicas=2` doing its job.
+With two of three nodes down, `acks=all` writes fail (`NOT_ENOUGH_REPLICAS` or a timeout)
+instead of being acknowledged by one node. That is `min.insync.replicas=2` doing its job.
+
+If the in-sync set empties, a replica that left it while it was below `min.insync.replicas`
+still has every committed record, so it stays eligible to lead (eligible leader replicas,
+KIP-966). A node that crashed (no clean shutdown marker) gives up that eligibility on restart.
+
+For planned restarts, lost nodes and upgrades, see [operations](/guides/operations/).
 
 ## Check it yourself
 
-```sh
-tests/cluster.sh     # 3 local nodes, RF=3, acks=all, replicas byte-identical
-tests/failover.sh    # 10 x kill -9 of the leader under load: acked = found, 0 lost, 0 duplicated
-tests/cluster-ops.sh # add a node, move partitions with kill -9 mid-move, remove a node: 0 lost
-tests/rack.sh        # replicas in both zones; a zone-2 consumer reads from zone 2
-tests/controlled-shutdown.sh  # SIGTERM each node under load: about a second of pause, 0 lost
-tests/auto-repair.sh # a node left down: full replicas again without manual steps, 0 lost
-tests/maintenance.sh # leaders move off a node in maintenance and come back after
-tests/cancel-remove.sh  # cancel a decommission mid-drain: the node keeps serving
-tests/disk-loss.sh   # a node comes back with an empty disk: it refetches, 0 lost
-tests/majority-loss.sh  # 5 nodes: recover from 2 lost, then force-quorum after 3 lost
-```
+These scripts are in the main repository. Each starts real nodes, kills things and checks every
+acknowledged record.
 
-The console (`--console`) Brokers page shows every node, which one is the controller, its
-leader and replica counts, and fenced nodes; topic pages show each partition's replicas and ISR.
+```sh
+tests/cluster.sh       # 3 local nodes, RF=3, acks=all, replicas byte-identical
+tests/failover.sh      # 10 x kill -9 of the leader under load: 0 lost, 0 duplicated
+tests/cluster-ops.sh   # add a node, move partitions with kill -9 mid-move, remove a node: 0 lost
+tests/broker-only.sh   # 3 voters + 2 broker-only nodes: kills, promote, demote, remove: 0 lost
+tests/rack.sh          # replicas in both zones; a zone-2 consumer reads from zone 2
+tests/elr.sh           # the ISR empties; the eligible replica leads with no data lost
+```
 
 Design, guarantees and limits: [docs/replication.md](https://github.com/vayumq/vayumq/blob/main/docs/replication.md).

@@ -1,0 +1,12 @@
+---
+// A hand-written SVG diagram from public/diagrams/. It carries its own white background, so it
+// reads the same in the light and dark themes.
+interface Props { src: string; alt: string; caption: string }
+const { src, alt, caption } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const url = `${base}/diagrams/${src}`;
+---
+<figure class="vy-figure vy-svg">
+  <a href={url}><img src={url} alt={alt} loading="lazy" /></a>
+  <figcaption>{caption}</figcaption>
+</figure>

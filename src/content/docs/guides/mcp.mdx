@@ -1,11 +1,11 @@
 ---
-title: MCP server
-description: Let Claude, Cursor and other AI agents list, read and (optionally) write topics through the Model Context Protocol.
+title: MCP for AI agents
+description: Let Claude, Cursor and other AI agents read, search and diagnose your topics and consumer groups through the Model Context Protocol, read-only by default.
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-VayuMQ has a built-in [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI agent can inspect and use your topics with no extra service. It is a Kafka client under the hood, so `vayu mcp` also works against Apache Kafka or any Kafka-compatible broker.
+Use `vayu mcp` when you want an AI agent to work with live data: answer "why is the billing group lagging?", check cluster health, or find the records for one customer. It is a [Model Context Protocol](https://modelcontextprotocol.io) server built into the `vayu` binary. It runs as its own process and connects as a normal Kafka client, so it also works against Apache Kafka® or any Kafka-compatible cluster. It is read-only unless you allow writes.
 
 ## Tools
 
@@ -26,12 +26,12 @@ VayuMQ has a built-in [Model Context Protocol](https://modelcontextprotocol.io) 
 
 ## Safe by default
 
-- **Read-only unless you allow writes.** The write tools are not even listed without `--allow-writes` (`vayu mcp`) or `--mcp-allow-writes` (`vayu start`).
+- **Read-only unless you allow writes.** The write tools are not even listed without `--allow-writes`.
 - **Guards on the dangerous tools.** `delete_topic` needs the topic name twice; `reset_group_offsets` only shows its plan until called with `dry_run: false`.
-- **The agent is a user.** Over HTTP each agent logs in as a VayuMQ user and the broker's ACLs decide what it may do; over stdio it uses the SASL user you give `vayu mcp`.
-- **Masking.** The masking rules you set in the web console (for example, hide the `card` field in `payments`) also apply to everything an agent reads or searches, so masked data never reaches the model.
+- **The agent is a user.** Over stdio it uses the SASL user you give `vayu mcp`. Over HTTP with SASL, each request's HTTP Basic user and password become that user's own login to the cluster, so the broker's ACLs decide what each agent may do.
+- **Masking.** Masking rules from a console settings file (`--config`, default `~/.config/vayu/console.toml`; for example, hide the `card` field in `payments`) apply to everything an agent reads or searches, so masked data never reaches the model.
 - **Capped reads.** Every result is capped in records and bytes, so a big topic never floods the model's context.
-- **Audit log.** With `--audit-log FILE` (`vayu mcp`) or `--mcp-audit-log FILE` (`vayu start`), every call is appended as one JSON line: who, which tool, the arguments, success or the error, and how long it took. Record keys, values and headers are logged as their sizes only, so the file is safe to ship to your SIEM:
+- **Audit log.** With `--audit-log FILE` (or `VAYU_MCP_AUDIT_LOG`), every call is appended as one JSON line: who, which tool, the arguments, success or the error, and how long it took. Record keys, values and headers are logged as their sizes only, so the file is safe to ship to your SIEM:
 
 ```json
 {"args":{"confirm":"order","topic":"orders"},"error":"not deleted: confirm must be exactly the topic name \"orders\"","ms":0,"ok":false,"principal":"User:alice","result_bytes":0,"tool":"delete_topic","transport":"http","ts_ms":1796345621050}
@@ -40,8 +40,9 @@ VayuMQ has a built-in [Model Context Protocol](https://modelcontextprotocol.io) 
 ## Two transports
 
 <Tabs>
-<TabItem label="stdio (vayu mcp)">
-The agent starts `vayu mcp` as a subprocess. Works with any broker the CLI can reach (TLS and SASL flags included).
+<TabItem label="stdio">
+The agent starts `vayu mcp` as a subprocess. It works with any cluster the CLI can reach; the
+global TLS and SASL flags apply.
 
 ```sh
 vayu mcp -b localhost:9092                 # read-only
@@ -49,15 +50,21 @@ vayu mcp -b localhost:9092 --allow-writes  # plus the write tools
 vayu mcp -b localhost:9092 --audit-log ~/vayu-mcp-audit.log
 ```
 </TabItem>
-<TabItem label="HTTP (vayu start --mcp)">
-The broker itself serves MCP over Streamable HTTP at `http://127.0.0.1:9093/mcp` (or the address you pass). Loopback addresses only; once SASL users exist, requests need HTTP Basic credentials of a VayuMQ user, and the agent then acts with that user's ACLs.
+<TabItem label="HTTP">
+`--http ADDR` serves Streamable HTTP at `http://ADDR/mcp` instead of stdio, on a loopback
+address only. Run it next to the agent, or behind your own authenticating proxy.
 
 ```sh
-vayu start --mcp                    # http://127.0.0.1:9093/mcp, read-only
-vayu start --mcp --mcp-allow-writes
+vayu mcp --http 127.0.0.1:9090 -b host1:9092                 # http://127.0.0.1:9090/mcp
+vayu mcp --http 127.0.0.1:9090 -b host1:9093 --ca ca.pem --sasl-mechanism SCRAM-SHA-512
 ```
+
+With SASL, each HTTP request needs Basic credentials of a user of the cluster.
 </TabItem>
 </Tabs>
+
+Until 0.5 MCP could also run inside the broker (`vayu start --mcp`). Since 0.6 it is always
+`vayu mcp`; `vayu start` refuses the old flags.
 
 ## Set up your agent
 
@@ -65,8 +72,8 @@ vayu start --mcp --mcp-allow-writes
 <TabItem label="Claude Code">
 ```sh
 claude mcp add vayu -- vayu mcp -b localhost:9092
-# or, with a broker started with --mcp:
-claude mcp add --transport http vayu http://127.0.0.1:9093/mcp
+# or, with vayu mcp --http 127.0.0.1:9090 running:
+claude mcp add --transport http vayu http://127.0.0.1:9090/mcp
 ```
 </TabItem>
 <TabItem label="Claude Desktop">
@@ -96,7 +103,7 @@ Then ask things like *"Why is the billing group lagging?"*, *"Is the cluster hea
 
 ## Check it by hand
 
-The server speaks JSON-RPC on stdin/stdout. This session lists the tools and calls one (run against a broker on 2026-11-28):
+The server speaks JSON-RPC on stdin/stdout. This session lists the tools and calls one (checked against 0.7.0):
 
 ```sh
 printf '%s\n' \
@@ -107,12 +114,12 @@ printf '%s\n' \
  | vayu mcp -b localhost:9092
 ```
 
-The answers include `"serverInfo":{"name":"vayu","version":"0.4.0"}`, the read tools, and for `list_topics` (from that run):
+The answers include `"serverInfo":{"name":"vayu","version":"0.7.0"}`, the read tools, and for `list_topics` (from an earlier run):
 
 ```json
 {"topics":[{"name":"__vayu_schedule_state","partitions":1},{"name":"events","partitions":3},{"name":"hello","partitions":3},{"name":"reminders","partitions":1},{"name":"vayu.schedule","partitions":1}],"total":5}
 ```
 
 <Aside>
-The Claude Code, Claude Desktop and Cursor snippets follow each tool's standard MCP configuration format; the server itself was checked over stdio and HTTP as shown above, not inside each of those apps.
+The Claude Code, Claude Desktop and Cursor snippets follow each tool's standard MCP configuration format. The server itself is tested over stdio and HTTP (`tests/mcp.sh`, `tests/mcp-cluster.sh`), not inside each of those apps.
 </Aside>

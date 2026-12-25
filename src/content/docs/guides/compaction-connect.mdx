@@ -1,13 +1,72 @@
 ---
-title: Compaction & Kafka Connect
-description: Compacted topics keep the latest value per key; Kafka Connect runs on VayuMQ unchanged.
+title: Kafka Connect and MirrorMaker 2
+description: Run Apache Kafka Connect and MirrorMaker 2 on VayuMQ unchanged, and how the compacted topics they depend on work.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import Proof from '../../../components/Proof.astro';
 
-## Compacted topics
+Apache Kafka® Connect, with any of its connectors (Debezium, JDBC, S3, Elasticsearch and so on), and MirrorMaker 2 run against VayuMQ with Kafka's own distribution, unchanged. Use this page to set up a Connect worker, copy data from an existing Kafka cluster, and understand the compacted topics they keep their state in. For VayuMQ's own connector programs, see [VayuMQ Connect](/guides/connect/).
+
+## Kafka Connect
+
+Kafka Connect in distributed mode keeps its configs, offsets and status in three compacted topics, so it needs compaction, consumer groups and the admin APIs. It runs on VayuMQ with Apache Kafka's own worker, unchanged:
+
+```properties
+# worker.properties (excerpt, single node)
+bootstrap.servers=localhost:9092
+group.id=my-connect
+key.converter=org.apache.kafka.connect.storage.StringConverter
+value.converter=org.apache.kafka.connect.storage.StringConverter
+config.storage.topic=connect-configs
+offset.storage.topic=connect-offsets
+status.storage.topic=connect-status
+config.storage.replication.factor=1
+offset.storage.replication.factor=1
+status.storage.replication.factor=1
+```
+
+<Aside>
+On a single node, set the three `*.replication.factor` settings to 1. On a cluster, use 3. In the `apache/kafka` image the FileStream connectors are not on the plugin path by default; add `plugin.path=/opt/kafka/libs/connect-file-4.3.1.jar` to use them.
+</Aside>
+
+`docs/proof/connect.sh` proves it end to end: it starts a Connect worker (`apache/kafka:4.3.1`, distributed mode) against VayuMQ, copies 500 lines file → topic → file with the FileStream source and sink connectors, checks that the worker created its three topics with `cleanup.policy=compact`, restarts the worker, appends 100 more lines and checks that exactly 600 lines come out, none duplicated:
+
+```sh
+BOOTSTRAP=localhost:9092 docs/proof/connect.sh
+```
+
+<Proof name="connect" alt="Terminal: Kafka Connect proof run, PASS 600 lines" />
+
+## MirrorMaker 2
+
+MirrorMaker 2 copies topics from one cluster to another and translates consumer group offsets. Use
+it to move data from an existing Kafka cluster to VayuMQ, or to keep a copy in a second region.
+
+```properties
+# mm2.properties (excerpt)
+clusters = A, B
+A.bootstrap.servers = kafka1:9092
+B.bootstrap.servers = vayu1:9092,vayu2:9092,vayu3:9092
+A->B.enabled = true
+A->B.topics = orders.*
+A->B.sync.group.offsets.enabled = true
+```
+
+```sh
+connect-mirror-maker.sh mm2.properties
+```
+
+Records from `orders` on A arrive in `A.orders` on B with the same keys and values, and committed
+group offsets on A are translated onto B, so consumers can switch over and continue.
+
+`tests/connect-mm2.sh` in the main repository runs both tools from the `apache/kafka:4.3.1`
+image: a Connect worker on a 3-node cluster copies 20,000 lines while a broker is killed and the
+worker restarted (every line must arrive), then MirrorMaker 2 copies a topic to a second cluster
+and translates a group's committed offsets.
+
+## Compacted topics (how Connect stores its state)
 
 A topic with `cleanup.policy=compact` keeps at least the latest record for each key. Use it for "current state" streams: user profiles, Connect offsets, configuration.
 
@@ -39,32 +98,3 @@ Cleaning writes new files next to the old ones and swaps them in with renames, u
 
 The unit test `data::compact::tests::crash_during_swap_recovers` stops the swap at each step and checks recovery.
 
-## Kafka Connect
-
-Kafka Connect in distributed mode keeps its configs, offsets and status in three compacted topics, so it needs compaction, consumer groups and the admin APIs. It runs on VayuMQ with Apache Kafka's own worker, unchanged:
-
-```properties
-# worker.properties (excerpt)
-bootstrap.servers=localhost:9092
-group.id=my-connect
-key.converter=org.apache.kafka.connect.storage.StringConverter
-value.converter=org.apache.kafka.connect.storage.StringConverter
-config.storage.topic=connect-configs
-offset.storage.topic=connect-offsets
-status.storage.topic=connect-status
-config.storage.replication.factor=1
-offset.storage.replication.factor=1
-status.storage.replication.factor=1
-```
-
-<Aside>
-Set the three `*.replication.factor` settings to 1: VayuMQ is a single node. In the `apache/kafka` image the FileStream connectors are not on the plugin path by default; add `plugin.path=/opt/kafka/libs/connect-file-4.3.1.jar` to use them.
-</Aside>
-
-`docs/proof/connect.sh` proves it end to end: it starts a Connect worker (`apache/kafka:4.3.1`, distributed mode) against VayuMQ, copies 500 lines file → topic → file with the FileStream source and sink connectors, checks that the worker created its three topics with `cleanup.policy=compact`, restarts the worker, appends 100 more lines and checks that exactly 600 lines come out, none duplicated:
-
-```sh
-BOOTSTRAP=localhost:9092 docs/proof/connect.sh
-```
-
-<Proof name="connect" alt="Terminal: Kafka Connect proof run, PASS 600 lines" />

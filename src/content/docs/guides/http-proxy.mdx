@@ -1,9 +1,12 @@
 ---
-title: "HTTP Proxy"
-description: "Produce and consume over HTTP with the built-in REST Proxy v2 API."
+title: HTTP Proxy
+description: Produce, consume and read topic metadata over HTTP with the built-in REST Proxy v2 API.
 ---
 
-> **New in 0.5.** On the main branch now; released with 0.5.0. The 0.4.0 binary does not have it.
+Use the HTTP Proxy when a client cannot run a Kafka library: a shell script, a serverless
+function, a partner system that only speaks HTTP, or a quick test with `curl`. It serves the REST
+Proxy v2 API used by Confluent REST Proxy and Karapace, so existing HTTP clients work unchanged.
+Requests run as the logged-in user, so ACLs and quotas apply. It is optional and built into the broker.
 
 Produce, consume and read topic metadata over HTTP. The API is the REST Proxy v2 API used by
 Confluent REST Proxy and Karapace, so existing HTTP clients and scripts work unchanged.
@@ -25,11 +28,11 @@ on a non-loopback address. Once SASL users exist (`vayu user add`), every reques
 Basic with a user's name and password, even on loopback. Without users, loopback requests run
 as `User:ANONYMOUS`.
 
-Each request runs on the broker's own Kafka request handler as the logged-in user. ACLs,
+Each request runs on the broker's own Apache Kafka® request handler as the logged-in user. ACLs,
 quotas and audit events apply exactly as they do for that user's Kafka clients: a user sees
 only the topics it may describe, writes only where it has Write, and its consumer instances
 need Read on their group. A topic the user may not describe answers 404, as in Karapace.
-A consumer instance belongs to the user that created it.
+A consumer instance belongs to the user that created it, and instance names are per user.
 
 ## Produce
 
@@ -103,7 +106,8 @@ other. `topic_pattern` subscribes by regular expression instead of `topics`.
 Other instance endpoints: `GET .../subscription`, `DELETE .../subscription` (leave the group),
 `POST/GET .../assignments` (read fixed partitions without group membership), `POST .../positions`
 (seek), `POST .../positions/beginning` and `.../positions/end`, and `GET .../offsets` (committed
-offsets). An instance unused for 5 minutes leaves its group and is deleted.
+offsets). An instance unused for 5 minutes leaves its group and is deleted. A proxy holds at most 10,000
+instances, 1,000 per user; past that, creating one answers 429 (error code 42901).
 
 ## Metadata
 
@@ -119,18 +123,14 @@ Errors are JSON with `error_code` and `message`, using the REST Proxy codes (404
 found, 40402 partition not found, 40403 consumer instance not found, 40902 instance exists,
 42205 invalid record, 40801 schema not available).
 
-Prometheus `/metrics` on the console has `vayu_http_proxy_requests_total`,
+Prometheus `/metrics` on the admin API (`vayu start --admin`) has `vayu_http_proxy_requests_total`,
 `vayu_http_proxy_request_errors_total`, `vayu_http_proxy_records_produced_total` and
 `vayu_http_proxy_records_consumed_total`.
 
 ## Limits
 
-- No v3 API (cluster administration over HTTP); use the Kafka admin API or the console.
+- No v3 API (cluster administration over HTTP); use the Kafka admin API or [VayuMQ Console](/guides/console/).
 - Requests from one user to one broker share one internal connection and run in order.
 - Consumer instances live in the broker's memory. After a broker restart, create them again;
   committed offsets are kept in the group.
 - A records request holds its instance for up to 30 seconds.
-
----
-
-This page is generated from [`docs/http-proxy.md`](https://github.com/vayumq/vayumq/blob/main/docs/http-proxy.md) in the main repository.

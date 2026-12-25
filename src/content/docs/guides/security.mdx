@@ -1,23 +1,28 @@
 ---
 title: Security
-description: TLS listeners, SASL PLAIN and SCRAM, users, ACLs, console login, and client settings.
+description: TLS and mTLS, SASL PLAIN, SCRAM, OAUTHBEARER and Kerberos (GSSAPI), delegation tokens, ACLs, quotas, connection limits and the audit log.
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
-import Diagram from '../../../components/Diagram.astro';
+import Figure from '../../../components/Figure.astro';
 
-VayuMQ implements Kafka's security model, so Kafka clients and tools configure it the same way:
+Turn on security before anything but a laptop test touches the broker. VayuMQ implements the
+Apache Kafka® security model, so Kafka clients and tools configure it the same way they do for
+Kafka:
 
 - **Listeners**: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`, several at once.
-- **TLS** with rustls, optional client certificates (mTLS).
-- **SASL**: `SCRAM-SHA-256`, `SCRAM-SHA-512` (default) and `PLAIN`. Only SCRAM credentials (salt, StoredKey, ServerKey) are stored, never passwords.
-- **ACLs**: Kafka's `StandardAuthorizer` rules, managed with `vayu acl` or `kafka-acls.sh`.
-
-<Diagram name="08-security-handshake" alt="Sequence: TLS handshake, SASL SCRAM exchange, then ACL check per request" />
+- **TLS** with rustls, and optional client certificates (mTLS).
+- **SASL**: `SCRAM-SHA-256` and `SCRAM-SHA-512` (the default mechanisms), `PLAIN`, `OAUTHBEARER`
+  (OIDC JWTs) and `GSSAPI` (Kerberos, in the Kerberos builds). Only SCRAM credentials (salt,
+  StoredKey, ServerKey) are stored, never passwords.
+- **Delegation tokens** for short-lived SCRAM logins.
+- **ACLs** with Kafka's `StandardAuthorizer` rules, managed with `vayu acl` or `kafka-acls.sh`.
+- **Quotas and connection limits** per user, client id and IP.
+- **Audit events** to a file or a topic.
 
 ## A secure broker in five steps
 
-This walkthrough was run as written on 2026-11-28, with port 9594 in place of 9093.
+This walkthrough was checked against 0.7.0 as written (on another port). It sets up one broker with TLS, SCRAM logins and ACLs.
 
 <Steps>
 
@@ -125,7 +130,7 @@ vayu produce orders -b localhost:9093 --ca ca.pem \
 </TabItem>
 </Tabs>
 
-All three were run against VayuMQ on 2026-11-28 (Kafka 4.3.1 console producer, confluent-kafka 2.16.2, vayu 0.0.1), including the two-listener setup below.
+The Kafka console producer (4.3.1) and confluent-kafka (2.16.2) settings above were checked against an earlier release; the settings are standard Kafka client configuration.
 
 ## Several listeners
 
@@ -135,15 +140,149 @@ Kafka-style listener lists work, for example TLS for remote clients and plain lo
 vayu start --listen SASL_SSL://0.0.0.0:9093,PLAINTEXT://127.0.0.1:9092 --ssl-cert server.pem --ssl-key server-key.pem
 ```
 
-With `--advertised-port`, only the first listener's advertised port changes; the others advertise their own port.
+`--sasl-enabled-mechanisms` picks what SASL listeners offer (default
+`SCRAM-SHA-256,SCRAM-SHA-512`). Use `SASL_SSL` for PLAIN and OAUTHBEARER, so passwords and tokens
+travel over TLS. With `--advertised-port`, only the first listener's advertised port changes.
 
 ## Users and ACLs in a cluster
 
-In a [cluster](/guides/cluster/), users and ACLs are replicated like topics: add or remove them through any node and every node enforces the change within moments. Users created with `vayu user add --data-dir` before a node first joins are merged in once when it starts; after that, manage them over the Kafka API.
+In a [cluster](/guides/cluster/), users and ACLs are replicated: add or remove them through any
+node and every node enforces the change within moments. Users created with `vayu user add
+--data-dir` before a node first joins are merged in once when it starts; after that, manage them
+over the Kafka API.
 
 ## mTLS and certificate principals
 
-`--ssl-client-auth required` (or `requested`) with `--ssl-ca` asks clients for a certificate. On an `SSL` listener, the certificate's subject DN becomes the principal (`User:CN=alice,O=Acme`), as Kafka's default principal builder does. On `SASL_SSL` the SASL user is the principal.
+`--ssl-client-auth required` (or `requested`) with `--ssl-ca` asks clients for a certificate. On
+an `SSL` listener, the certificate's subject DN becomes the principal (`User:CN=alice,O=Acme`), as
+Kafka's default principal builder does. On `SASL_SSL` the SASL user is the principal.
+
+`--ssl-principal-mapping-rules` (Kafka `ssl.principal.mapping.rules`) rewrites the DN first. This
+rule maps `CN=alice,OU=eng,O=Acme` to `User:alice`:
+
+```sh
+vayu start --listen SSL://0.0.0.0:9093 \
+  --ssl-cert broker.pem --ssl-key broker.key --ssl-ca clients.pem \
+  --ssl-client-auth required --ssl-principal-mapping-rules 'RULE:^CN=(.*?),OU=.*$/$1/L'
+```
+
+Quote the value so the shell leaves `$1` intact. Rules are tried in order and the first match
+wins; `DEFAULT` keeps the DN. A DN no rule matches is refused. The same rules apply to node
+certificates on the internal cluster port, so include a rule for every node before you roll the
+change out.
+
+## OAUTHBEARER (OIDC)
+
+The broker validates JWT access tokens from your identity provider with its JWKS keys (RS256 or
+ES256):
+
+```sh
+vayu start --listen SASL_SSL://0.0.0.0:9093 \
+  --advertised-host broker.example.com \
+  --ssl-cert broker-chain.pem --ssl-key broker-key.pem \
+  --sasl-enabled-mechanisms OAUTHBEARER \
+  --oauthbearer-jwks-url https://login.example.com/tenant/keys \
+  --oauthbearer-expected-issuer https://login.example.com/tenant \
+  --oauthbearer-expected-audience kafka-prod \
+  --authorizer --super-users User:kafka-admin
+```
+
+- The principal is `User:<claim>`, `sub` by default (`--oauthbearer-principal-claim`).
+- Signed tokens need `exp`, `iat`, `iss`, `aud` and the principal claim. Allowed clock skew is
+  set with `--oauthbearer-clock-skew-seconds` (default 30).
+- Keys are refreshed every `--oauthbearer-jwks-refresh-ms` (default one hour), and at once for an
+  unknown key id. A session ends at token expiry.
+- Clients use `sasl.mechanism=OAUTHBEARER` with their OAuth callback, for example Kafka's
+  `OAuthBearerLoginCallbackHandler`.
+- `--oauthbearer-allow-unsecured` accepts unsigned tokens for local development only: anyone who
+  can reach the listener can then claim to be anyone.
+
+## Kerberos (GSSAPI)
+
+Use Kerberos when your company already runs a KDC (Active Directory or MIT Kerberos) and Kafka
+clients log in with keytabs or tickets.
+
+<Figure src="kerberos.svg" alt="The Kafka client logs in to the KDC and gets a service ticket for kafka/broker1.example.com. It presents the ticket to the VayuMQ broker over SASL GSSAPI. The broker checks the ticket with its keytab, without calling the KDC, and the client is logged in as User:alice with ACLs applied." caption="Kerberos login: the client talks to the KDC; the broker only needs its keytab." />
+
+<Steps>
+
+1. **Get a Kerberos build.** Kerberos is not in the standard binary or image. Use one of:
+    - the `vayu-<target>-kerberos.tar.gz` Linux archives on each release (x86_64 and aarch64).
+      They need MIT krb5's library: `apt install libgssapi-krb5-2` or `dnf install krb5-libs`;
+    - the image `ghcr.io/vayumq/vayumq:kerberos` (or a fixed version, `:v0.7.0-kerberos`);
+    - your own build: `cargo build --release --features gssapi` (needs `libkrb5-dev` and libclang).
+
+2. **Create the broker's principal and keytab** in your KDC, one per broker:
+   `kafka/broker1.example.com@EXAMPLE.COM`. Keep the keytab readable by the broker user only.
+
+3. **Start the broker:**
+
+    ```sh
+    vayu start --listen SASL_SSL://0.0.0.0:9093 --advertised-host broker1.example.com \
+      --ssl-cert broker-chain.pem --ssl-key broker-key.pem \
+      --sasl-enabled-mechanisms GSSAPI,SCRAM-SHA-512 \
+      --sasl-kerberos-keytab /etc/vayumq/kafka.keytab \
+      --sasl-kerberos-principal kafka/broker1.example.com@EXAMPLE.COM \
+      --authorizer --super-users User:admin
+    ```
+
+    With Docker, mount `krb5.conf` and the keytab and pass the same flags:
+
+    ```sh
+    docker run -d -p 9093:9093 -v vayu-data:/data \
+      -v /etc/krb5.conf:/etc/krb5.conf:ro -v /etc/vayumq:/etc/vayumq:ro \
+      ghcr.io/vayumq/vayumq:kerberos start --listen SASL_SSL://0.0.0.0:9093 ...
+    ```
+
+4. **Configure clients** with `security.protocol=SASL_SSL`, `sasl.mechanism=GSSAPI` and
+   `sasl.kerberos.service.name=kafka` (the first part of the broker principal). Clients ask for a
+   ticket to `kafka/<advertised host>`.
+
+</Steps>
+
+- `--sasl-kerberos-principal-to-local-rules` (Kafka `sasl.kerberos.principal.to.local.rules`,
+  default `DEFAULT`) turns the Kerberos name into the user name for ACLs and quotas. `DEFAULT`
+  drops the realm when it is the broker's realm: `alice@EXAMPLE.COM` becomes `User:alice`.
+  `RULE:[n:format](match)s/from/to/` rules work as in Kafka, for example
+  `RULE:[1:$1@$0](.*@PARTNER\.COM)s/@.*//,DEFAULT`. A name no rule matches cannot log in.
+- No SASL security layer is offered (Kafka's default `auth` QOP); use `SASL_SSL` to encrypt.
+- MIT krb5 settings come from the environment as usual (`KRB5_CONFIG`, `KRB5RCACHEDIR`). The
+  broker needs no KDC access; clients do.
+- Broker-to-broker traffic does not use Kerberos; secure it with [mutual TLS](/guides/cluster/#secure-node-to-node-traffic-mutual-tls).
+- `tests/gssapi.sh` runs an MIT KDC in Docker and logs in with Kafka's Java tools and librdkafka
+  (kcat), on a single node and on a 3-node cluster.
+
+## Delegation tokens
+
+Delegation tokens (KIP-48) let a job log in with a short-lived token instead of a long-lived
+password, for example a Spark or Flink job started by a user who already logged in. Turn them on
+with the same secret on every node, set through the environment (a flag shows in the process list):
+
+```sh
+export VAYUMQ_DELEGATION_TOKEN_SECRET_KEY=...   # same value on every node
+vayu start ...
+```
+
+| Flag | Kafka setting | Default |
+|---|---|---|
+| `--delegation-token-secret-key` | `delegation.token.secret.key` | none (tokens off) |
+| `--delegation-token-max-lifetime-ms` | `delegation.token.max.lifetime.ms` | 7 days |
+| `--delegation-token-expiry-time-ms` | `delegation.token.expiry.time.ms` | 1 day |
+| `--delegation-token-expiry-check-interval-ms` | `delegation.token.expiry.check.interval.ms` | 1 hour |
+
+Create one with Kafka's tool, then log in with the token id as user name, the HMAC as password
+and `tokenauth="true"` in the `ScramLoginModule` options, over either SCRAM mechanism:
+
+```sh
+kafka-delegation-tokens.sh --bootstrap-server localhost:9092 --command-config alice.properties \
+  --create --max-life-time-period -1 --renewer-principal User:bob
+```
+
+- Tokens can be requested only over SASL or mTLS, never over a connection that logged in with a token.
+- A user may create tokens for itself. Creating one for another owner needs `CreateTokens` on
+  that user (`vayu acl add --allow-principal User:svc --operation CreateTokens --user-principal User:alice`).
+- Changing the secret invalidates every token. A token past its expiry is refused at once.
+- In a cluster, tokens work once every node runs 0.7 (metadata level 9).
 
 ## ACL rules
 
@@ -151,25 +290,101 @@ ACLs match Kafka's `StandardAuthorizer`:
 
 1. Super users (`--super-users`) are always allowed.
 2. A matching **DENY** wins over any ALLOW.
-3. A matching **ALLOW** allows. `READ`, `WRITE`, `DELETE` and `ALTER` imply `DESCRIBE`; `ALTER_CONFIGS` implies `DESCRIBE_CONFIGS`.
+3. A matching **ALLOW** allows. `READ`, `WRITE`, `DELETE` and `ALTER` imply `DESCRIBE`;
+   `ALTER_CONFIGS` implies `DESCRIBE_CONFIGS`.
 4. No ACL on the resource: denied, unless `--allow-everyone-if-no-acl-found`.
 
-Resource patterns can be `literal`, `prefixed` or the `*` wildcard; hosts can be an IP or `*`. Denied partitions get `TOPIC_AUTHORIZATION_FAILED`, denied groups `GROUP_AUTHORIZATION_FAILED`; the rest of the request is still served. `kafka-acls.sh` works too (CreateAcls, DescribeAcls, DeleteAcls).
+- Resources: topics, groups, the cluster, transactional ids, delegation tokens and users.
+- Patterns: `literal` (including `*`) and `prefixed`.
+- Hosts: `*`, an IP address or a CIDR range such as `10.0.0.0/8`.
+- Denied partitions get `TOPIC_AUTHORIZATION_FAILED`, denied groups
+  `GROUP_AUTHORIZATION_FAILED`; the rest of the request is still served.
+
+```sh
+vayu acl add --allow-principal User:alice --operation Read --group billing
+vayu acl add --allow-principal User:etl --operation Write --topic orders- --resource-pattern-type prefixed --host 10.1.0.0/16
+vayu acl list --principal User:alice
+```
 
 <Aside type="caution">
-`--authorizer` without `--super-users` means nobody can add the first ACL (adding ACLs needs ALTER on the cluster). VayuMQ warns about this at startup.
+`--authorizer` without `--super-users` means nobody can add the first ACL (adding ACLs needs ALTER
+on the cluster). VayuMQ warns about this at startup.
 </Aside>
+
+## Client quotas
+
+Set them with `kafka-configs.sh` or the Admin API for a user, a client id, both, or their
+defaults, with Kafka's precedence. A throttled client gets `throttle_time_ms` and the connection
+waits.
+
+| Quota | Counts |
+|---|---|
+| `producer_byte_rate` | produce bytes per second |
+| `consumer_byte_rate` | fetch bytes per second |
+| `request_percentage` | request handling time, in percent of one core (KIP-124) |
+| `controller_mutation_rate` | partitions created or deleted per second (KIP-599) |
+
+```sh
+kafka-configs.sh --bootstrap-server localhost:9092 --alter --entity-type users --entity-name alice \
+  --add-config producer_byte_rate=10485760,request_percentage=50
+```
+
+`request_percentage` and `controller_mutation_rate` work in a cluster once every node runs 0.7.
+Each broker enforces quotas for its own connections, as Kafka does; `controller_mutation_rate` is
+counted per receiving broker, not cluster-wide.
+
+## Connection limits
+
+| Flag | Kafka setting | Default |
+|---|---|---|
+| `--max-connections` | `max.connections` | no limit |
+| `--max-connections-per-ip` | `max.connections.per.ip` | no limit |
+| `--max-connections-per-ip-overrides 10.0.0.5:500` | `max.connections.per.ip.overrides` | none |
+| `--connections-max-idle-ms` | `connections.max.idle.ms` | 600000 (10 min) |
+| `--queued-max-request-bytes` | `queued.max.request.bytes` | 512 MiB |
+
+The `connection_creation_rate` quota on an IP (`kafka-configs.sh --entity-type ips`) limits new
+connections per second. Raise the open-file limit on broker hosts: the broker warns at startup
+when it is low.
 
 ## Brute-force protection
 
-- Before login, a SASL connection may only send `ApiVersions` and SASL requests, in frames of at most 512 KiB, and must finish within 30 s.
-- A failed login is answered after a 1 s delay; after 10 failures in a minute from one IP, further logins from that IP fail without being checked until the one-minute window has passed.
-- `--connections-max-reauth-ms` forces clients to re-authenticate periodically (KIP-368).
+- Before login, a SASL connection may only send `ApiVersions` and SASL requests, in frames of at
+  most 512 KiB, and must finish within 30 s.
+- A failed login is answered after a 1 s delay. After 10 failures in a minute from one IP, further
+  logins from that IP fail without being checked until the minute has passed.
+- `--connections-max-reauth-ms` forces clients to log in again periodically (KIP-368).
 
-## Console and MCP login
+## Audit events
 
-Once any SASL user exists, the [web console](/guides/console/) requires a login with the same users (`POST /api/login`, or HTTP Basic for scripts and Prometheus), and a logged-in user sees only what their ACLs allow. With `--ssl-cert`, the console is served over HTTPS. The HTTP [MCP server](/guides/mcp/) also requires HTTP Basic credentials once users exist.
+Off by default. Pick one destination per broker:
 
 ```sh
-curl --cacert ca.pem -u admin:admin-secret https://localhost:9080/metrics
+vayu start --audit-log events.jsonl   # one JSON object per line
+vayu start --audit-topic              # records in the internal __vayu_audit topic
 ```
+
+Events cover SASL logins (success and failure), denied permission checks, and successful admin
+changes (topics, configs, ACLs, users, quotas, tokens). Credentials and config values are never
+logged:
+
+```json
+{"ts_ms":1775030400000,"principal":"User:alice","client_address":"192.0.2.17","action":"WRITE","resource":"TOPIC:orders","outcome":"denied","reason":"authorization"}
+```
+
+Delivery is best effort: a full queue increments `vayu_audit_events_dropped_total`. With
+`--audit-topic`, enable it on every node and restrict who can read the topic.
+
+## HTTP endpoints
+
+The admin port (`--admin`), [Schema Registry](/guides/schema-registry/) and
+[HTTP Proxy](/guides/http-proxy/) share the same rules: HTTPS with the broker's `--ssl-cert` and
+`--ssl-key`, required on a non-loopback address, and HTTP Basic with a SASL user once any user
+exists. HTTP Proxy requests run as that user, so ACLs apply.
+
+```sh
+curl --cacert ca.pem -u admin:admin-secret https://broker1.example.com:9644/metrics
+```
+
+Full details, including every difference from Kafka:
+[docs/security.md](https://github.com/vayumq/vayumq/blob/main/docs/security.md).
