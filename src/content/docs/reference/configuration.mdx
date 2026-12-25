@@ -1,11 +1,14 @@
 ---
-title: Configuration reference
-description: Every vayu start flag and environment variable, client connection settings, and the topic configs VayuMQ honours.
+title: Configuration
+description: Every vayu start flag and environment variable in 0.7.0, the client connection flags, and the topic configs VayuMQ accepts.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Every flag can also be set with the environment variable next to it; a flag on the command line wins. Taken from `src/main.rs` and `vayu start --help` (0.5, on main).
+VayuMQ has no config file: every broker setting is a flag of `vayu start` or the environment
+variable next to it. The defaults are safe for production, so most nodes need only the network,
+storage and cluster flags. This page lists every flag `vayu start --help` shows in 0.7.0, grouped
+by purpose. The Kafka setting each one mirrors is named where there is one.
 
 ## Broker: `vayu start`
 
@@ -13,93 +16,114 @@ Every flag can also be set with the environment variable next to it; a flag on t
 
 | Flag | Env | Default | What it does |
 |---|---|---|---|
-| `--listen` | `VAYUMQ_LISTEN` | `0.0.0.0:9092` | Kafka listeners, comma-separated `[PROTOCOL://]host:port`. `PROTOCOL` is `PLAINTEXT` (default), `SSL`, `SASL_PLAINTEXT` or `SASL_SSL`, like Kafka's `listeners`. An empty host (`SASL_SSL://:9093`) means all interfaces. |
-| `--data-dir` | `VAYUMQ_DATA_DIR` | `./data` | Where topics, offsets, users and ACLs are stored. |
-| `--advertised-host` | `VAYUMQ_ADVERTISED_HOST` | `localhost` | Host name clients are told to connect to. |
-| `--advertised-port` | `VAYUMQ_ADVERTISED_PORT` | the listen port | Port clients are told to connect to. Set it when a container maps the port (`-p 9393:9092` needs `9393`). With several listeners it applies to the first; the others advertise their own port. |
-| `--default-partitions` | `VAYUMQ_DEFAULT_PARTITIONS` | `1` | Partitions for auto-created topics and for CreateTopics without a count. |
-| `--queued-max-request-bytes` | `VAYUMQ_QUEUED_MAX_REQUEST_BYTES` | `536870912` (512 MiB) | Bytes of client requests held in memory at once over all connections; beyond it the broker reads no more requests until replies go out (Kafka `queued.max.request.bytes`). Minimum 100 MiB. Startup warns when memory is under twice this. |
+| `--listen` | `VAYUMQ_LISTEN` | `0.0.0.0:9092` | Kafka listeners, comma-separated `[PROTOCOL://]host:port`; PROTOCOL is `PLAINTEXT` (default), `SSL`, `SASL_PLAINTEXT` or `SASL_SSL` |
+| `--advertised-host` | `VAYUMQ_ADVERTISED_HOST` | `localhost` | Host name clients are told to connect to |
+| `--advertised-port` | `VAYUMQ_ADVERTISED_PORT` | the listen port | Port clients are told to connect to (set it when a container maps the port); applies to the first listener |
+| `--data-dir` | `VAYUMQ_DATA_DIR` | `./data` | Where topics and offsets are stored |
+| `--data-dirs` | `VAYUMQ_DATA_DIRS` |  | Several data dirs, one per disk (Kafka `log.dirs`, JBOD). The first holds the metadata and must stay first. Replaces `--data-dir` |
+| `--min-free-disk-bytes` | `VAYUMQ_MIN_FREE_DISK_BYTES` | 268435456 (256 MiB) | Refuse produce (`KAFKA_STORAGE_ERROR`, retriable) below this much free space; 0 = off |
+| `--durability-log` | `VAYUMQ_DURABILITY_LOG` | `partition` | `partition` fsyncs each partition written; `journal` also appends to one node journal and fsyncs only that before the ack |
+| `--default-partitions` | `VAYUMQ_DEFAULT_PARTITIONS` | 1 | Partitions for auto-created topics and CreateTopics with no count |
+| `--default-replication-factor` | `VAYUMQ_DEFAULT_REPLICATION_FACTOR` | 3, or the node count if smaller | Replication factor of topics created without one |
 
 ### TLS
 
 | Flag | Env | Default | What it does |
 |---|---|---|---|
-| `--ssl-cert` | `VAYUMQ_SSL_CERT` | | Certificate chain (PEM) for `SSL` / `SASL_SSL` listeners and an HTTPS console. Needs `--ssl-key`. |
-| `--ssl-key` | `VAYUMQ_SSL_KEY` | | Private key (PEM: PKCS#8, PKCS#1 or SEC1). |
-| `--ssl-ca` | `VAYUMQ_SSL_CA` | | CA (PEM) that signs client certificates, for `--ssl-client-auth`. |
-| `--ssl-client-auth` | `VAYUMQ_SSL_CLIENT_AUTH` | `none` | `none`, `requested` or `required` (Kafka `ssl.client.auth`). On `SSL` listeners the certificate's subject DN becomes the principal, e.g. `User:CN=alice,O=Acme`. |
-| `--ssl-principal-mapping-rules` | `VAYUMQ_SSL_PRINCIPAL_MAPPING_RULES` | `DEFAULT` | New in 0.5. Rewrite certificate DNs into principal names, for clients and cluster peers (Kafka `ssl.principal.mapping.rules`), e.g. `RULE:^CN=(.*?),.*$/$1/L,DEFAULT`. |
+| `--ssl-cert` | `VAYUMQ_SSL_CERT` |  | TLS certificate chain (PEM) for SSL and SASL_SSL listeners and the HTTPS servers |
+| `--ssl-key` | `VAYUMQ_SSL_KEY` |  | TLS private key (PEM: PKCS#8, PKCS#1 or SEC1) |
+| `--ssl-ca` | `VAYUMQ_SSL_CA` |  | CA (PEM) that signs client certificates, for `--ssl-client-auth` |
+| `--ssl-client-auth` | `VAYUMQ_SSL_CLIENT_AUTH` | `none` | `none`, `requested` or `required` (Kafka `ssl.client.auth`) |
+| `--ssl-principal-mapping-rules` | `VAYUMQ_SSL_PRINCIPAL_MAPPING_RULES` | `DEFAULT` | Map certificate DNs to user names (Kafka `ssl.principal.mapping.rules`) |
 
-### SASL and ACLs
-
-| Flag | Env | Default | What it does |
-|---|---|---|---|
-| `--sasl-enabled-mechanisms` | `VAYUMQ_SASL_ENABLED_MECHANISMS` | `SCRAM-SHA-256,SCRAM-SHA-512` | Mechanisms offered on SASL listeners: any of `SCRAM-SHA-256`, `SCRAM-SHA-512`, `PLAIN`. PLAIN sends the password itself: use it with `SASL_SSL`. |
-| `--authorizer` | `VAYUMQ_AUTHORIZER` | off | Enforce ACLs (Kafka `StandardAuthorizer`). |
-| `--super-users` | `VAYUMQ_SUPER_USERS` | | Principals that bypass ACLs, semicolon-separated, e.g. `User:admin`. |
-| `--allow-everyone-if-no-acl-found` | `VAYUMQ_ALLOW_EVERYONE_IF_NO_ACL_FOUND` | off | Allow an action on a resource that has no ACLs at all. |
-| `--connections-max-reauth-ms` | `VAYUMQ_CONNECTIONS_MAX_REAUTH_MS` | `0` | SASL session lifetime; clients must re-authenticate before it ends (KIP-368). `0` = never. |
-| `--oauthbearer-jwks-url` | `VAYUMQ_OAUTHBEARER_JWKS_URL` | | HTTPS JWKS URL that signs OAUTHBEARER tokens (Kafka `sasl.oauthbearer.jwks.endpoint.url`). Enables `OAUTHBEARER`. |
-| `--oauthbearer-jwks-refresh-ms` | `VAYUMQ_OAUTHBEARER_JWKS_REFRESH_MS` | `3600000` | JWKS refresh interval. |
-| `--oauthbearer-expected-issuer` | `VAYUMQ_OAUTHBEARER_EXPECTED_ISSUER` | | Required JWT `iss`. |
-| `--oauthbearer-expected-audience` | `VAYUMQ_OAUTHBEARER_EXPECTED_AUDIENCE` | | Accepted JWT audiences, comma-separated. |
-| `--oauthbearer-principal-claim` | `VAYUMQ_OAUTHBEARER_PRINCIPAL_CLAIM` | `sub` | JWT claim used as the principal. |
-| `--oauthbearer-clock-skew-seconds` | `VAYUMQ_OAUTHBEARER_CLOCK_SKEW_SECONDS` | `30` (`0` unsecured) | Allowed `iat`/`nbf` skew, 0 to 300. |
-| `--oauthbearer-allow-http-jwks` | `VAYUMQ_OAUTHBEARER_ALLOW_HTTP_JWKS` | off | Allow an HTTP JWKS URL on 127.0.0.1 or [::1] (local tests only). |
-| `--oauthbearer-allow-unsecured` | `VAYUMQ_OAUTHBEARER_ALLOW_UNSECURED` | off | Accept unsigned tokens instead of JWKS validation (local development only). |
-| `--max-connections` | `VAYUMQ_MAX_CONNECTIONS` | no limit | Most client connections at once (Kafka `max.connections`). |
-| `--max-connections-per-ip` | `VAYUMQ_MAX_CONNECTIONS_PER_IP` | no limit | Most connections from one IP (Kafka `max.connections.per.ip`). |
-| `--max-connections-per-ip-overrides` | `VAYUMQ_MAX_CONNECTIONS_PER_IP_OVERRIDES` | | Per-IP exceptions, e.g. `10.0.0.5:500,::1:0`. |
-| `--audit-log` | `VAYUMQ_AUDIT_LOG` | | Append broker audit events (logins, ACL denials, admin changes) as JSON lines to this file. |
-| `--audit-topic` | `VAYUMQ_AUDIT_TOPIC` | off | Also write audit events to the internal `__vayu_audit` topic. |
-
-### Built-in services
+### SASL, ACLs, tokens and audit
 
 | Flag | Env | Default | What it does |
 |---|---|---|---|
-| `--console [ADDR]` | | off; `127.0.0.1:9080` if given without ADDR | Web console and Prometheus `/metrics`. Needs a login once SASL users exist; a non-loopback ADDR needs that login plus `--ssl-cert` (HTTPS), or `--console-insecure-no-auth`. |
-| `--console-allow-writes` | | off | Let the console create/delete topics and produce test messages. |
-| `--console-config` | `VAYU_CONSOLE_CONFIG` |  | Console settings file: other clusters to show and data-masking rules (default ~/.config/vayu/console.toml). |
-| `--console-insecure-no-auth` | | off | Serve the console without login or TLS, on any address (trusted networks only). |
-| `--mcp [ADDR]` | | off; `127.0.0.1:9093` if given without ADDR | MCP server (Streamable HTTP) at `http://ADDR/mcp`. Loopback addresses only. |
-| `--mcp-audit-log` | `VAYUMQ_MCP_AUDIT_LOG` |  | Append one JSON line per MCP tool call (who, tool, arguments without record data, outcome). |
-| `--mcp-allow-writes` | | off | Enable the MCP write tools (`create_topic`, `delete_topic`, `produce`). |
-| `--schema-registry [ADDR]` | `VAYUMQ_SCHEMA_REGISTRY` | off; `127.0.0.1:8081` if given without ADDR | New in 0.5. [Schema Registry](/guides/schema-registry/) (Confluent-compatible REST API) for Avro, Protobuf and JSON Schema. HTTP Basic with SASL users. A non-loopback ADDR needs `--ssl-cert`, `--ssl-key` and a login. |
-| `--http-proxy [ADDR]` | `VAYUMQ_HTTP_PROXY` | off; `127.0.0.1:8082` if given without ADDR | New in 0.5. [HTTP Proxy](/guides/http-proxy/) (REST Proxy v2 API: produce, consume, metadata). Requests run as the HTTP Basic user, so ACLs apply. A non-loopback ADDR needs `--ssl-cert`, `--ssl-key` and a login. |
+| `--sasl-enabled-mechanisms` | `VAYUMQ_SASL_ENABLED_MECHANISMS` | `SCRAM-SHA-256,SCRAM-SHA-512` | Any of SCRAM-SHA-256, SCRAM-SHA-512, PLAIN, OAUTHBEARER, GSSAPI (Kerberos builds) |
+| `--oauthbearer-jwks-url` | `VAYUMQ_OAUTHBEARER_JWKS_URL` |  | HTTPS JWKS URL for OAUTHBEARER |
+| `--oauthbearer-expected-issuer` | `VAYUMQ_OAUTHBEARER_EXPECTED_ISSUER` |  | Expected JWT issuer |
+| `--oauthbearer-expected-audience` | `VAYUMQ_OAUTHBEARER_EXPECTED_AUDIENCE` |  | Accepted JWT audiences, comma-separated |
+| `--oauthbearer-principal-claim` | `VAYUMQ_OAUTHBEARER_PRINCIPAL_CLAIM` | `sub` | JWT claim used as the principal |
+| `--oauthbearer-jwks-refresh-ms` | `VAYUMQ_OAUTHBEARER_JWKS_REFRESH_MS` | 3600000 | JWKS refresh interval |
+| `--oauthbearer-clock-skew-seconds` | `VAYUMQ_OAUTHBEARER_CLOCK_SKEW_SECONDS` | 30 (0 unsecured) | Allowed `iat`/`nbf` skew, 0 to 300 |
+| `--oauthbearer-allow-http-jwks` | `VAYUMQ_OAUTHBEARER_ALLOW_HTTP_JWKS` | off | Allow an HTTP JWKS on 127.0.0.1 or [::1], for local tests |
+| `--oauthbearer-allow-unsecured` | `VAYUMQ_OAUTHBEARER_ALLOW_UNSECURED` | off | Accept unsigned tokens, local development only |
+| `--sasl-kerberos-keytab` | `VAYUMQ_SASL_KERBEROS_KEYTAB` |  | Keytab with the broker's Kerberos key (GSSAPI) |
+| `--sasl-kerberos-principal` | `VAYUMQ_SASL_KERBEROS_PRINCIPAL` |  | The broker's principal, e.g. `kafka/broker1.example.com@EXAMPLE.COM` |
+| `--sasl-kerberos-principal-to-local-rules` | `VAYUMQ_SASL_KERBEROS_PRINCIPAL_TO_LOCAL_RULES` | `DEFAULT` | Kerberos name to user name rules |
+| `--connections-max-reauth-ms` | `VAYUMQ_CONNECTIONS_MAX_REAUTH_MS` | 0 | SASL session lifetime (KIP-368); 0 = no broker limit |
+| `--authorizer` | `VAYUMQ_AUTHORIZER` | off | Enforce ACLs (Kafka `StandardAuthorizer`) |
+| `--super-users` | `VAYUMQ_SUPER_USERS` |  | Principals that bypass ACLs, semicolon-separated, e.g. `User:admin` |
+| `--allow-everyone-if-no-acl-found` | `VAYUMQ_ALLOW_EVERYONE_IF_NO_ACL_FOUND` | off | Allow actions on resources that have no ACLs |
+| `--delegation-token-secret-key` | `VAYUMQ_DELEGATION_TOKEN_SECRET_KEY` | none (tokens off) | Secret that signs delegation tokens, the same on every node; prefer the variable |
+| `--delegation-token-max-lifetime-ms` | `VAYUMQ_DELEGATION_TOKEN_MAX_LIFETIME_MS` | 604800000 | Longest a token can live, renewals included |
+| `--delegation-token-expiry-time-ms` | `VAYUMQ_DELEGATION_TOKEN_EXPIRY_TIME_MS` | 86400000 | How long a token is valid before it must be renewed |
+| `--delegation-token-expiry-check-interval-ms` | `VAYUMQ_DELEGATION_TOKEN_EXPIRY_CHECK_INTERVAL_MS` | 3600000 | How often expired tokens are removed |
+| `--audit-log` | `VAYUMQ_AUDIT_LOG` | off | Append audit events as JSON lines to this file |
+| `--audit-topic` | `VAYUMQ_AUDIT_TOPIC` | off | Write audit events to the internal `__vayu_audit` topic |
+
+See [security](/guides/security/) for how these fit together.
+
+### Connection limits
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--max-connections` | `VAYUMQ_MAX_CONNECTIONS` | no limit | Most client connections at once |
+| `--max-connections-per-ip` | `VAYUMQ_MAX_CONNECTIONS_PER_IP` | no limit | Most client connections from one IP |
+| `--max-connections-per-ip-overrides` | `VAYUMQ_MAX_CONNECTIONS_PER_IP_OVERRIDES` | none | Per-IP exceptions, e.g. `10.0.0.5:500,::1:0` |
+| `--connections-max-idle-ms` | `VAYUMQ_CONNECTIONS_MAX_IDLE_MS` | 600000 | Close idle client connections; -1 never |
+| `--queued-max-request-bytes` | `VAYUMQ_QUEUED_MAX_REQUEST_BYTES` | 536870912 | Request bytes held in memory at once, over all connections |
+
+### HTTP services
+
+All are off by default and follow the same login rules: HTTPS with `--ssl-cert` and `--ssl-key`
+(required on a non-loopback address) and HTTP Basic with a SASL user once any user exists.
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--admin [ADDR]` | `VAYUMQ_ADMIN` | off; `127.0.0.1:9644` when given | Read-only admin API: Prometheus `/metrics`, JSON `/v1/overview`, `/v1/schedule`, `/v1/live` |
+| `--admin-insecure-no-auth` | | off | Serve the admin API without login or TLS on any address (trusted networks only) |
+| `--schema-registry [ADDR]` | `VAYUMQ_SCHEMA_REGISTRY` | off; `127.0.0.1:8081` when given | Serve the [Schema Registry](/guides/schema-registry/) |
+| `--http-proxy [ADDR]` | `VAYUMQ_HTTP_PROXY` | off; `127.0.0.1:8082` when given | Serve the [HTTP Proxy](/guides/http-proxy/) |
 
 ### Cluster
 
-See the [cluster guide](/guides/cluster/).
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--node-id` | `VAYUMQ_NODE_ID` |  | This node's id in a cluster; needs `--peers` |
+| `--peers` | `VAYUMQ_PEERS` | single node | Every node with its internal address, e.g. `1@host1:9193,2@host2:9193,3@host3:9193` |
+| `--cluster-listen` | `VAYUMQ_CLUSTER_LISTEN` | the `--peers` entry | Address to bind for cluster traffic when it differs from this node's `--peers` entry |
+| `--cluster-ssl-cert` | `VAYUMQ_CLUSTER_SSL_CERT` | the client `--ssl-*` files | Certificate this node shows other nodes (mutual TLS) |
+| `--cluster-ssl-key` | `VAYUMQ_CLUSTER_SSL_KEY` |  | Private key of `--cluster-ssl-cert` |
+| `--cluster-ssl-ca` | `VAYUMQ_CLUSTER_SSL_CA` |  | CA that signs every node's certificate |
+| `--join` | `VAYUMQ_JOIN` | off | Join a running cluster instead of forming one; then run `vayu cluster add-node` |
+| `--broker-rack` | `VAYUMQ_BROKER_RACK` |  | This node's rack or zone (Kafka `broker.rack`) |
+| `--replica-selector` | `VAYUMQ_REPLICA_SELECTOR` | `leader` | `rack-aware` lets consumers with `client.rack` read from a replica in their rack (KIP-392) |
+| `--auto-repair-after-secs` | `VAYUMQ_AUTO_REPAIR_AFTER_SECS` | 0 (off) | Replace a broker that has been down this long in every partition it holds |
+| `--auto-leader-rebalance-enable` | `VAYUMQ_AUTO_LEADER_REBALANCE_ENABLE` | `true` | Move leadership back to preferred replicas |
+| `--leader-imbalance-check-interval-seconds` | `VAYUMQ_LEADER_IMBALANCE_CHECK_INTERVAL_SECONDS` | 300 | How often leader balance is checked |
+| `--leader-imbalance-per-broker-percentage` | `VAYUMQ_LEADER_IMBALANCE_PER_BROKER_PERCENTAGE` | 10 | Rebalance a broker above this percentage of misplaced leaders |
+
+See [Run a cluster](/guides/cluster/) and [operations](/guides/operations/).
+
+### Groups and transactions
 
 | Flag | Env | Default | What it does |
 |---|---|---|---|
-| `--node-id` | `VAYUMQ_NODE_ID` |  | This node's id in a cluster (Kafka node.id); needs `--peers`. |
-| `--peers` | `VAYUMQ_PEERS` |  | Every node of the cluster with its internal (Raft + replication) address, this one included, e.g. 1@host1:9193,2@host2:9193,3@host3:9193. Without it the broker runs as a single node. |
-| `--cluster-listen` | `VAYUMQ_CLUSTER_LISTEN` |  | Address to bind for cluster traffic when it differs from this node's `--peers` entry (that entry is what the other nodes dial), e.g. 0.0.0.0:9193 behind NAT or a proxy (Kafka: listeners vs advertised.listeners for the controller). |
-| `--join` | `VAYUMQ_JOIN` |  | Join a running cluster instead of forming one: start with an empty `--data-dir`, then run `vayu cluster add-node ID HOST:PORT` against the cluster (Kafka: a controller formatted with `--no-initial-controllers`, then kafka-metadata-quorum.sh add-controller). |
-| `--default-replication-factor` | `VAYUMQ_DEFAULT_REPLICATION_FACTOR` |  | Replication factor of topics created without one (default: 3, or the node count if smaller). |
-| `--cluster-ssl-cert` | `VAYUMQ_CLUSTER_SSL_CERT` |  | Certificate (PEM) this node shows the other nodes. With `--cluster-ssl-key` and `--cluster-ssl-ca`, node-to-node traffic is mutual TLS (default: `--ssl-cert`/`--ssl-key`/`--ssl-ca` when all three are given). Each node's certificate needs its `--peers` host name or IP (subjectAltName) and both serverAuth and clientAuth key usage. |
-| `--cluster-ssl-key` | `VAYUMQ_CLUSTER_SSL_KEY` |  | Private key (PEM) of `--cluster-ssl-cert`. |
-| `--cluster-ssl-ca` | `VAYUMQ_CLUSTER_SSL_CA` |  | CA (PEM) that signs every node's certificate; only nodes with such a certificate connect. With `--authorizer`, a node's principal (`User:<certificate subject>`) must also be in `--super-users` or be allowed ClusterAction on the cluster, as in Kafka. |
-| `--auto-leader-rebalance-enable` | `VAYUMQ_AUTO_LEADER_REBALANCE_ENABLE` | `true` | Move partition leadership back to each partition's preferred (first) replica when it drifted (Kafka auto.leader.rebalance.enable). |
-| `--leader-imbalance-check-interval-seconds` | `VAYUMQ_LEADER_IMBALANCE_CHECK_INTERVAL_SECONDS` | `300` | How often the controller checks leader balance (Kafka leader.imbalance.check.interval.seconds). |
-| `--leader-imbalance-per-broker-percentage` | `VAYUMQ_LEADER_IMBALANCE_PER_BROKER_PERCENTAGE` | `10` | Rebalance a broker's partitions once more than this percentage of those it should lead are led elsewhere (Kafka leader.imbalance.per.broker.percentage). |
-| `--broker-rack` | `VAYUMQ_BROKER_RACK` |  | This node's rack or availability zone (Kafka `broker.rack`). New partitions spread their replicas over as many racks as there are; Metadata and DescribeCluster report it. |
-| `--replica-selector` | `VAYUMQ_REPLICA_SELECTOR` | `leader` | Which replica consumers read from (Kafka `replica.selector.class`): `leader`, or `rack-aware` to send a consumer that sets `client.rack` to an in-sync replica in its rack (KIP-392). |
-| `--auto-repair-after-secs` | `VAYUMQ_AUTO_REPAIR_AFTER_SECS` | `0` (off) | Once a node has been down this long, the controller gives each of its partitions a new replica on a live node (another rack first, then the least loaded), so they get back to their replication factor. 900 is a good value: longer than a planned restart. |
+| `--group-consumer-assignors` | `VAYUMQ_GROUP_CONSUMER_ASSIGNORS` | `uniform,range` | KIP-848 server-side assignors; the first is the default |
+| `--group-consumer-migration-policy` | `VAYUMQ_GROUP_CONSUMER_MIGRATION_POLICY` | `bidirectional` | Converting groups between classic and consumer protocols: `disabled`, `upgrade`, `downgrade`, `bidirectional` |
+| `--group-consumer-session-timeout-ms` | `VAYUMQ_GROUP_CONSUMER_SESSION_TIMEOUT_MS` | 45000 | Consumer protocol session timeout |
+| `--group-consumer-heartbeat-interval-ms` | `VAYUMQ_GROUP_CONSUMER_HEARTBEAT_INTERVAL_MS` | 5000 | Consumer protocol heartbeat interval |
+| `--transaction-version` | `VAYUMQ_TRANSACTION_VERSION` | 2 | 2 lets clients use transactions V2 (KIP-890); 0 keeps them on V1 |
+| `--producer-id-expiration-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_MS` | 86400000 | Forget a producer id idle this long with no open transaction |
+| `--producer-id-expiration-check-interval-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_CHECK_INTERVAL_MS` | 600000 | How often idle producer ids are looked for |
 
-### Groups, transactions and disk
-
-| Flag | Env | Default | What it does |
-|---|---|---|---|
-| `--group-consumer-assignors` | `VAYUMQ_GROUP_CONSUMER_ASSIGNORS` | `uniform,range` | Consumer group protocol (KIP-848) server-side assignors, the first is the default (Kafka's group.consumer.assignors). |
-| `--group-consumer-heartbeat-interval-ms` | `VAYUMQ_GROUP_CONSUMER_HEARTBEAT_INTERVAL_MS` | `5000` | Consumer protocol heartbeat interval (Kafka's group.consumer.heartbeat.interval.ms). |
-| `--group-consumer-session-timeout-ms` | `VAYUMQ_GROUP_CONSUMER_SESSION_TIMEOUT_MS` | `45000` | Consumer protocol session timeout (Kafka's group.consumer.session.timeout.ms). |
-| `--group-consumer-migration-policy` | `VAYUMQ_GROUP_CONSUMER_MIGRATION_POLICY` | `bidirectional` | Converting groups between the classic and the consumer protocol (Kafka's group.consumer.migration.policy). |
-| `--transaction-version` | `VAYUMQ_TRANSACTION_VERSION` | `2` | Finalized transaction.version feature: 2 lets clients use transactions V2 (KIP-890), 0 keeps them on V1. |
-| `--producer-id-expiration-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_MS` | `86400000` | Forget a producer id idle this long with no open transaction (Kafka producer.id.expiration.ms). |
-| `--producer-id-expiration-check-interval-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_CHECK_INTERVAL_MS` | `600000` | How often idle producer ids are looked for (Kafka producer.id.expiration.check.interval.ms). |
-| `--min-free-disk-bytes` | `VAYUMQ_MIN_FREE_DISK_BYTES` | `268435456` | Refuse produce (KAFKA_STORAGE_ERROR, retriable) while the data dir's disk has less than this many bytes free, and accept it again once space is back; 0 disables the guard. |
+<Aside type="note" title="Moved in 0.6">
+`--console`, `--console-allow-writes`, `--console-insecure-no-auth`, `--console-config`, `--mcp`,
+`--mcp-allow-writes` and `--mcp-audit-log` are gone, and `vayu start` refuses them. Metrics are on
+`--admin`, the console is [vayu-console](/guides/console/), and MCP is [vayu mcp](/guides/mcp/).
+</Aside>
 
 ### Logging and banner
 
@@ -118,44 +142,57 @@ Not configurable today; listed so nothing surprises you.
 | Before SASL login | 512 KiB frames, 30 s to authenticate | `src/server.rs` |
 | TLS handshake timeout | 10 s | `src/server.rs` |
 | Requests in flight per connection | 64 | `src/server.rs` `MAX_IN_FLIGHT` |
-| Sparse index interval | every 4 KiB of log | `src/data.rs` `INDEX_INTERVAL` |
+| Sparse index interval | every 4 KiB of log | `src/data/segment.rs` `INDEX_INTERVAL` |
 | Retention + checkpoint interval | 10 s | `src/data.rs` `MAINTENANCE_EVERY` |
 | Compaction pass interval when idle | 15 s; 128 MiB key map | `src/data/compact.rs` |
 | Failed logins | 1 s delay; brake after 10 failures per IP per minute | `src/auth/mod.rs` |
 
 ## Client commands
 
-Every client command (`topic`, `produce`, `consume`, `mcp`, `bench`, `user`, `acl`) takes these:
+Every client command (`topic`, `produce`, `consume`, `mcp`, `bench`, `user`, `cluster`, `acl`)
+takes the same connection flags. Flags win over environment variables.
 
-| Flag | Env | Default | What it does |
-|---|---|---|---|
-| `-b`, `--bootstrap` (alias `--bootstrap-server`) | `VAYU_BOOTSTRAP` | `localhost:9092` | Broker to connect to. |
-| `--tls` | `VAYU_TLS` | off | Connect with TLS (`SSL` or `SASL_SSL`). Needs `--ca`. |
-| `--ca <PEM>` | `VAYU_CA` | | CA certificate to verify the broker with; implies `--tls`. |
-| `--cert <PEM>` / `--key <PEM>` | `VAYU_CERT` / `VAYU_KEY` | | Client certificate and key, for brokers that require mTLS. |
-| `--sasl-mechanism` | `VAYU_SASL_MECHANISM` | | `SCRAM-SHA-512`, `SCRAM-SHA-256` or `PLAIN`. Needs `--username`. |
-| `--username` | `VAYU_USERNAME` | | SASL user name. |
-| `--password` | `VAYU_PASSWORD` | | SASL password. Prefer the environment variable: flags show up in `ps`. |
+| Flag | Env | What it does |
+|---|---|---|
+| `-b`, `--bootstrap` (alias `--bootstrap-server`) | `VAYU_BOOTSTRAP` | Broker to connect to, default `localhost:9092` |
+| `--tls` | `VAYU_TLS` | Connect with TLS |
+| `--ca <PEM>` | `VAYU_CA` | CA to verify the broker with; implies `--tls` (default: the public web CAs) |
+| `--cert <PEM>`, `--key <PEM>` | `VAYU_CERT`, `VAYU_KEY` | Client certificate and key for mTLS |
+| `--sasl-mechanism` | `VAYU_SASL_MECHANISM` | `SCRAM-SHA-512`, `SCRAM-SHA-256` or `PLAIN` |
+| `--username` | `VAYU_USERNAME` | SASL user name |
+| `--password` | `VAYU_PASSWORD` | SASL password; prefer the variable, flags show up in `ps` |
 
 ## Topic configs
 
-VayuMQ honours these topic configs, with Kafka's defaults (`TOPIC_CONFIGS` in `src/data.rs`). Set them at creation (`kafka-topics.sh --config`, CreateTopics) or later (`kafka-configs.sh --alter`, IncrementalAlterConfigs). Anything else is rejected with `INVALID_CONFIG`.
+VayuMQ accepts these topic configs, with Apache Kafka®'s defaults except `flush.messages`. Set them
+at creation (`vayu topic create --config`, `kafka-topics.sh --config`) or later
+(`kafka-configs.sh --alter`). Anything else is rejected with `INVALID_CONFIG`.
 
 | Config | Default | Accepted values |
 |---|---|---|
-| `cleanup.policy` | `delete` | `delete`, `compact`, `compact,delete` (empty = keep forever) |
+| `cleanup.policy` | `delete` | `delete`, `compact`, `compact,delete` |
 | `retention.ms` | `604800000` (7 days) | ≥ −1; `-1` = no time limit |
 | `retention.bytes` | `-1` (no limit) | any number; per partition |
 | `segment.bytes` | `1073741824` (1 GiB) | 1 MiB to 2³¹−1 |
 | `segment.ms` | `604800000` (7 days) | ≥ 1 |
-| `max.message.bytes` | `1048588` | 0 to 2³¹−1; largest record batch accepted |
+| `max.message.bytes` | `1048588` | largest record batch accepted |
+| `min.insync.replicas` | `1` (clusters create replicated topics with 2) | in-sync replicas an `acks=all` write needs |
+| `flush.messages` | `1` (fsync before every ack) | above 1: acknowledge before fsync, fsync after this many records or `flush.ms` |
+| `flush.ms` | `100` | longest an acknowledged record waits for fsync when `flush.messages` is above 1 |
+| `compression.type` | `producer` | `producer` keeps the client's codec; `none`, `gzip`, `snappy`, `lz4`, `zstd` recompress |
+| `compression.gzip.level` | `-1` | gzip level when recompressing |
+| `compression.zstd.level` | `3` | zstd level when recompressing |
 | `message.timestamp.type` | `CreateTime` | `CreateTime` or `LogAppendTime` |
-| `message.timestamp.before.max.ms` | `9223372036854775807` | ≥ 0; how far in the past a timestamp may be |
-| `message.timestamp.after.max.ms` | `3600000` (1 hour) | ≥ 0; how far in the future a timestamp may be |
-| `delete.retention.ms` | `86400000` (1 day) | ≥ 0; how long tombstones stay in a compacted topic |
+| `message.timestamp.before.max.ms` | `9223372036854775807` | how far in the past a timestamp may be |
+| `message.timestamp.after.max.ms` | `3600000` (1 hour) | how far in the future a timestamp may be |
+| `delete.retention.ms` | `86400000` (1 day) | how long tombstones stay in a compacted topic |
 | `min.cleanable.dirty.ratio` | `0.5` | 0 to 1 |
 | `min.compaction.lag.ms` | `0` | ≥ 0 |
 | `max.compaction.lag.ms` | `9223372036854775807` | ≥ 1, and ≥ `min.compaction.lag.ms` |
+| `leader.replication.throttled.replicas` | empty | set by `kafka-reassign-partitions.sh --throttle` |
+| `follower.replication.throttled.replicas` | empty | set by `kafka-reassign-partitions.sh --throttle` |
+
+`compression.*`, `flush.messages` and `flush.ms` need metadata level 8 (every node on 0.6 or later).
 
 ```sh
 kafka-topics.sh --bootstrap-server localhost:9092 --create --topic events --partitions 3 --config retention.ms=86400000

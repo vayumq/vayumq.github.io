@@ -9,7 +9,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'VayuMQ',
-      description: 'Kafka-compatible streaming in one open binary. Simple. Fast. Proven.',
+      description: 'VayuMQ is a Kafka-compatible data streaming platform in one open-source binary: real-time data pipelines, event-driven services and change data capture, with your Kafka clients unchanged.',
       logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', replacesTitle: true },
       favicon: '/favicon.svg',
       customCss: [
@@ -33,7 +33,22 @@ export default defineConfig({
         { label: 'Get started', items: ['introduction', 'quickstart', 'concepts'] },
         {
           label: 'Guides',
-          items: ['guides/kafka-compatibility', 'guides/cluster', 'guides/security', 'guides/transactions', 'guides/share-groups', 'guides/scheduled-topics', 'guides/cdc', 'guides/schema-registry', 'guides/http-proxy', 'guides/compaction-connect', 'guides/mcp', 'guides/console'],
+          items: [
+            'guides/kafka-compatibility',
+            'guides/cluster',
+            'guides/operations',
+            'guides/security',
+            'guides/transactions',
+            'guides/kafka-streams',
+            'guides/share-groups',
+            'guides/scheduled-topics',
+            'guides/schema-registry',
+            'guides/http-proxy',
+            'guides/compaction-connect',
+            'guides/connect',
+            'guides/mcp',
+            'guides/console',
+          ],
         },
         { label: 'Reference', items: ['reference/configuration', 'reference/cli'] },
         { label: 'Internals', items: ['internals/architecture', 'internals/testing', 'internals/benchmarks'] },

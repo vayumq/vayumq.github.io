@@ -1,24 +1,37 @@
 ---
 title: Roadmap
-description: What is done, what is next, and what comes later.
+description: What each VayuMQ release added, and what comes next.
 ---
 
-Dates are not promised; order is.
+Dates are not promised; order is. The full change list is in the
+[CHANGELOG](https://github.com/vayumq/vayumq/blob/main/CHANGELOG.md).
 
-| Stage | Scope |
+## Released
+
+| Release | What it added |
 |---|---|
-| **0.1** (first release) | Kafka 4.x wire protocol (produce/fetch, idempotent producers, classic consumer groups, admin and ACL APIs); segments, retention, compaction; TLS, SASL PLAIN/SCRAM, ACLs; **scheduled topics**; **built-in Postgres CDC**; **web console** (built in, and standalone for Apache Kafka and Redpanda); **MCP server** (any Kafka cluster; search, health and group diagnosis; masking; audit log); **transactions and exactly-once** (KIP-890 TV2 and TV1, read_committed, producer-id expiry); **KIP-848 consumer protocol** (server-side assignors, online upgrade and downgrade with classic groups); **share groups** (KIP-932 queues, read_committed); **3-node replication** (Raft metadata quorum, ISR, leader epochs, failover; users and ACLs replicated; mutual TLS between nodes); **cluster operations** (add/remove nodes, throttled reassignment, leader election and rebalancing, OffsetForLeaderEpoch, DescribeTopicPartitions, rolling-upgrade checks, disk-full guard); `vayu` CLI and bench; crash, failover and fuzz tests; 5-client compatibility suite |
-| **0.2** | **DeleteRecords** and **OffsetDelete** (Kafka Streams purging, `--delete-offsets`); retry backoff for share groups; console: delete records and group offsets, partition moves, diagnostics bundle; built-in console on a cluster reaches every node (request forwarding); Kafka Streams exactly-once and N-1 rolling-upgrade tests |
-| **0.3** | Scheduled topics and built-in Postgres CDC in cluster mode; leader leases for client reads and writes; Helm chart; Prometheus lag, ISR and replication metrics with a Grafana dashboard; SASL/OAUTHBEARER; audit events; Kafka ACL semantics on every resource type with CIDR hosts; connection limits and `connection_creation_rate` IP quotas; Jepsen's Kafka test suite in the repo |
-| **0.4** | Partitioned `__consumer_offsets` and `__transaction_state` with compaction; rack-aware replica placement (`--broker-rack`); replacing a node that lost its disk; CLI retries across leader changes; rolling upgrade 0.2 -> 0.3 -> 0.4 and rollback tested; follower fetching (KIP-392); controlled shutdown; auto-repair of a broker that stays down (`--auto-repair-after-secs`); a bound on request memory; incremental fetch sessions (KIP-227); startup checks and a crash record |
-| **0.5** (now, on main) | **Schema Registry** (Confluent-compatible REST API, Avro/Protobuf/JSON Schema with compatibility checks, stored in `_schemas` in Confluent's format); **HTTP Proxy** (produce and consume over REST); recovering a partition that lost its majority; `ssl.principal.mapping.rules`; maintenance mode; cancelling a decommission; a Schemas page in the console; Kafka Connect, MirrorMaker 2 and Kafka Streams end to end. Still to do before 0.5.0: testing across separate servers and a multi-day soak with racks, follower fetching and auto-repair on |
-| **0.6** | Tiered storage on S3; Kubernetes operator; deterministic simulation testing; scheduled delivery for share groups; MCP over OAuth for remote agents |
-| **Then** | Kerberos (GSSAPI); topic deletion protection; Request-time and controller mutation quotas; cluster self-test (disk and network); migration tool; MySQL CDC; large payloads (claim-check to S3); an independent Jepsen analysis (we run Jepsen's test suite ourselves: [results](https://github.com/vayumq/vayumq/blob/main/tests/jepsen/README.md)) |
-| **Enterprise** | See [Community and Enterprise](https://github.com/vayumq/vayumq/blob/main/DESIGN.md#community-and-enterprise) |
+| **0.1** | Apache Kafka® 4.x wire protocol; segments, retention, compaction; TLS, SASL PLAIN and SCRAM, ACLs; scheduled topics; transactions and exactly-once; KIP-848 consumer groups; share groups; 3-node replication with a Raft metadata quorum; adding and removing nodes; `vayu` CLI and bench; crash, failover and fuzz tests; 5-client compatibility suite |
+| **0.2** | DeleteRecords and OffsetDelete; retry backoff for share groups; Kafka Streams exactly-once and rolling-upgrade tests |
+| **0.3** | Scheduled topics in cluster mode; leader leases; Prometheus metrics and a Grafana dashboard; SASL/OAUTHBEARER; audit events; CIDR hosts in ACLs; connection limits; Jepsen's Kafka test suite in the repo |
+| **0.4** | Partitioned coordinator topics; rack-aware placement; follower fetching (KIP-392); controlled shutdown; auto-repair; incremental fetch sessions |
+| **0.5** | Schema Registry; HTTP Proxy; maintenance mode; recovery from lost nodes; cancelling a decommission; SSL principal mapping; an audit of replication and storage against Kafka's code |
+| **0.6** | Zero-copy fetch; topic `compression.type`, `flush.messages`, `flush.ms`; the admin API; console, Postgres CDC and MCP moved out of the broker into VayuMQ Console, VayuMQ Connect and `vayu mcp`; hardening against idle, slow and hostile connections |
+| **0.7** (current) | Broker-only nodes; several data dirs per broker (JBOD); eligible leader replicas (KIP-966); Kerberos (GSSAPI) builds; delegation tokens; `request_percentage` and `controller_mutation_rate` quotas; opt-in node journal (`--durability-log journal`); SASL login for librdkafka clients |
+
+## Next
+
+- A fair benchmark against Apache Kafka and Redpanda on dedicated cloud machines, published with
+  full configs.
+- Tiered storage on S3.
+- Kubernetes operator.
+- Deterministic simulation testing.
+- Kafka Streams groups (KIP-1071).
+- VayuMQ Console and VayuMQ Connect out of early access.
 
 ## Testing roadmap
 
-1. Unit tests, client matrix, crash, failover and partition tests, protocol fuzzing, Jepsen test suite, 37 integration scripts: **today**.
-2. Deterministic simulation: the whole cluster in a simulated world with injected crashes, network splits and disk faults, millions of runs, each reproducible from a seed.
-3. An independent Jepsen analysis: correctness testing, report published.
-4. Benchmarks: `vayu bench` plus OpenMessaging Benchmark with full configs and 12 h+ runs.
+1. Unit tests, client matrix, crash, failover and partition tests, protocol fuzzing, Jepsen's test
+   suite, upgrade tests and a 3-day AWS soak: **today**.
+2. Deterministic simulation: the whole cluster in a simulated world with injected crashes,
+   network splits and disk faults, each run reproducible from a seed.
+3. An independent Jepsen analysis, with the report published.
