@@ -1,13 +1,12 @@
 ---
 title: Quickstart
-description: Install VayuMQ, start a broker, then produce and consume with vayu and with any Kafka client.
+description: Install VayuMQ, start a broker, then produce and consume with vayu and with an Apache Kafka® client.
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
-VayuMQ speaks the Apache Kafka® protocol. This page takes you from nothing to a running broker with data in it, in a few minutes. You need
-Linux or macOS. Everything here runs on one machine; for three nodes, see
-[Run a cluster](/guides/cluster/) next.
+Start a VayuMQ broker on Linux or macOS. Write a few records and read them back with
+`vayu` or an Apache Kafka® client. For a three-node setup, see [Run a cluster](/guides/cluster/).
 
 <Steps>
 
@@ -19,15 +18,14 @@ Linux or macOS. Everything here runs on one machine; for three nodes, see
     curl -fsSL https://vayumq.com/install.sh | sh
     vayu version
     ```
-    Downloads the prebuilt binary for Linux or macOS (x86_64 or ARM) from the latest release,
-    checks its SHA-256 and installs it to `~/.local/bin`. Set `PREFIX=/usr/local` to install
-    elsewhere, or `VAYU_VERSION=v0.7.0` for a specific release.
+    The script downloads the latest Linux or macOS binary and checks its SHA-256.
+    Set `VAYU_VERSION=v0.8.0` to pin the release or `PREFIX` to choose an install location.
     </TabItem>
     <TabItem label="Docker">
     ```sh
-    docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data ghcr.io/vayumq/vayumq
+    docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data ghcr.io/vayumq/vayumq:v0.8.0
     ```
-    Data lives in the `/data` volume. If you map the port to another one (`-p 9393:9092`), add
+    Docker starts the broker, so skip step 2. Data lives in the `/data` volume. If you map the port to another one (`-p 9393:9092`), add
     `-e VAYUMQ_ADVERTISED_PORT=9393` so clients are told the right port.
     </TabItem>
     <TabItem label="Kubernetes">
@@ -42,9 +40,8 @@ Linux or macOS. Everything here runs on one machine; for three nodes, see
     </Tabs>
 
     <Aside type="note" title="Need Kerberos (GSSAPI)?">
-    Kerberos is in separate builds: the `vayu-<target>-kerberos.tar.gz` Linux archives on each
-    release, and the `ghcr.io/vayumq/vayumq:kerberos` image (or `:v0.7.0-kerberos`). See
-    [Kerberos](/guides/security/#kerberos-gssapi).
+    Use the `vayu-<target>-kerberos.tar.gz` Linux archives or the
+    `ghcr.io/vayumq/vayumq:v0.8.0-kerberos` image. See [Kerberos](/guides/security/#kerberos-gssapi).
     </Aside>
 
 2. **Start the broker.** It listens for Kafka clients on `0.0.0.0:9092` and keeps its data in `./data`.
@@ -54,7 +51,7 @@ Linux or macOS. Everything here runs on one machine; for three nodes, see
     ```
 
     ```text
-       VayuMQ 0.7.0 · Kafka-compatible streaming
+       VayuMQ 0.8.0 · Kafka-compatible streaming
 
        Kafka API   0.0.0.0:9092
        Data dir    ./data

@@ -1,0 +1,108 @@
+---
+title: Tiered storage
+description: Keep recent data on disk and older segments in S3. Set retention per topic and check which offsets consumers can read.
+---
+
+import Figure from '../../../components/Figure.astro';
+
+Use tiered storage when consumers need to replay more history than you want to keep on broker
+disks. For example, keep one hour of events on disk and 30 days in all. VayuMQ copies closed
+log segments to S3 or an S3-compatible store such as MinIO, Ceph or R2. Apache Kafka® clients
+read the same topic and offsets as before (KIP-405).
+
+<Figure src="tiered-storage.svg" alt="A consumer fetches from the broker. The leader copies closed segments to S3. For older offsets the broker reads from S3 and returns the records to the consumer." caption="Consumers always ask the broker for records. Only the broker needs bucket credentials." />
+
+## Configure the brokers
+
+In a cluster, [upgrade every node](/guides/operations/#rolling-upgrades-and-rollback) to 0.8.0
+or later. Wait for metadata level 11 to be finalized before creating a tiered topic.
+
+Give every broker access to the same bucket. The broker needs to write, read and delete objects.
+It uses the AWS credential chain. You can use an IAM role through web identity on EKS, an ECS
+task role or an EC2 instance role. For environment credentials, set `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`.
+
+Add the bucket to each broker's `vayu start` command. This example also sets a key prefix and region.
+
+```sh
+vayu start --remote-storage-bucket my-bucket \
+  --remote-storage-prefix vayu/prod \
+  --remote-storage-region eu-west-1
+```
+
+| Flag | Environment variable | Default |
+|---|---|---|
+| `--remote-storage-bucket` | `VAYUMQ_REMOTE_STORAGE_BUCKET` | Unset. Tiered storage is off. |
+| `--remote-storage-prefix` | `VAYUMQ_REMOTE_STORAGE_PREFIX` | Empty prefix |
+| `--remote-storage-region` | `VAYUMQ_REMOTE_STORAGE_REGION` | `AWS_REGION`, then `us-east-1` |
+| `--remote-storage-endpoint` | `VAYUMQ_REMOTE_STORAGE_ENDPOINT` | Unset. For MinIO, try `http://minio:9000`. |
+
+## Set retention on a topic
+
+This example creates the `events` topic with one hour of local retention and 30 days of total
+retention. **Once you enable remote storage on a topic, you cannot turn it off.**
+
+```sh
+kafka-topics.sh --bootstrap-server localhost:9092 --create --topic events \
+  --config remote.storage.enable=true \
+  --config local.retention.ms=3600000 \
+  --config retention.ms=2592000000
+```
+
+| Topic config | Default | What it controls |
+|---|---|---|
+| `remote.storage.enable` | `false` | Set to `true` to copy closed segments to the bucket. |
+| `local.retention.ms` | `-2` | How long copied segments stay on disk. `-2` uses `retention.ms`. |
+| `local.retention.bytes` | `-2` | Local size limit per partition. `-2` uses `retention.bytes`. |
+
+`retention.ms` and `retention.bytes` cover local and remote data together. The leader deletes
+remote segments past these limits. If a total limit is finite, the matching local limit cannot
+be `-1` or exceed the total. VayuMQ refuses tiered storage without a bucket or with
+`cleanup.policy=compact`. Compaction would rewrite segments already in the bucket.
+
+## How segments move
+
+The partition leader copies closed segments oldest first. A segment's last offset must be
+below the last stable offset. At that point the list of aborted transactions is final.
+
+The leader records each upload as `Copying` in the cluster's Raft metadata. Readers see it
+only after it becomes `Ready`. If the leader changes mid-upload, the new leader cleans up the
+unfinished copy and tries again. The broker removes a local segment only when local retention
+allows it and a `Ready` copy covers all its offsets.
+
+## Read older offsets
+
+Fetch from the usual offset. Below the local log start, the broker uses the remote offset
+index to locate the record. It reads at most the fetch limit with a ranged GET. The transaction
+index lets `read_committed` consumers skip aborted transactions. Followers can also serve
+remote reads for consumers with `client.rack`.
+
+Use `kafka-get-offsets.sh` to find where the local log starts. Compare `earliest-local`
+with `earliest`. If `earliest` is lower, you can replay records that have left local disk.
+
+```sh
+kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic events --time earliest-local
+```
+
+| ListOffsets query | Result |
+|---|---|
+| `earliest` (`-2`) | First readable offset, including remote data up to the first gap |
+| `earliest-local` (`-4`) | First offset on local disk |
+| `latest-tiered` (`-5`, ListOffsets v9 or later) | Last remote offset |
+
+Timestamp lookups search remote segments first. VayuMQ computes `earliest-pending-upload`
+(`-6`), but clients cannot request it yet. It requires ListOffsets v11.
+
+## Limits
+
+- Only S3-compatible stores work. Azure Blob and GCS are not supported.
+- The broker caches indexes for the last 512 segments read. It does not cache segment data.
+  Each remote fetch makes one ranged GET.
+- Share groups read only the local log.
+- A follower that restarts with an empty disk starts at the leader's local log start.
+  It does not restore producer state from the remote snapshot. It cannot identify idempotent
+  producers older than the local log.
+- Copy and expiry run every 5 seconds per partition, one segment at a time. There is no copy
+  rate limit (`remote.log.manager.copy.max.bytes.per.second` in Kafka).
+- An old leader may still be uploading when a new leader cleans up its `Copying` entry.
+  This can leave objects in the bucket. No data is lost and readers never use these objects.

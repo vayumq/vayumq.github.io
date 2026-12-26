@@ -1,12 +1,12 @@
 ---
 title: CLI reference
-description: Every vayu subcommand and flag in 0.7.0, from vayu --help.
+description: Every vayu subcommand and flag in 0.8.0, from vayu --help.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-`vayu` is one binary: the broker for Apache Kafka® clients, the client tools, the MCP server and a benchmark. This page lists
-every subcommand of 0.7.0 and its flags, from `vayu --help`. Client commands share the
+Use `vayu` 0.8.0 to run the broker and manage topics, records and clusters from the command
+line. The broker speaks the Apache Kafka® protocol. Client commands share the
 [connection flags](/reference/configuration/#client-commands) (`-b`, `--tls`, `--ca`, `--cert`,
 `--key`, `--sasl-mechanism`, `--username`, `--password`) and their `VAYU_*` environment variables.
 
@@ -24,7 +24,10 @@ Commands:
   cluster  Show cluster status, manage maintenance and add, remove or retain a node
   acl      Add, list and remove ACLs (like kafka-acls.sh)
   version  Print the version
+  help     Print this message or the help of the given subcommand(s)
 ```
+
+Use `vayu --help` for global options and `vayu --version` for the version.
 
 ## vayu start
 
@@ -33,8 +36,27 @@ Runs the broker. Every flag and environment variable is in the
 
 ```sh
 vayu start
-vayu start --listen 0.0.0.0:9092 --data-dir /var/lib/vayu --admin
+vayu start --listen 0.0.0.0:9092 --data-dir ./data --admin
 ```
+
+### Broker options in 0.8.0
+
+Use these options for [named listeners](/guides/cluster/#named-listeners),
+[tiered storage](/guides/tiered-storage/) and
+[Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071).
+
+| Option | Purpose |
+|---|---|
+| `--listen <LISTEN>` | Comma-separated `[NAME://]host:port` addresses. Defaults to `0.0.0.0:9092`. |
+| `--advertised-listeners <ADVERTISED_LISTENERS>` | Comma-separated `NAME://host:port` addresses for clients. Defaults to `""`. |
+| `--listener-security-protocol-map <LISTENER_SECURITY_PROTOCOL_MAP>` | Comma-separated `NAME:PROTOCOL` pairs. Defaults to `""`. |
+| `--remote-storage-bucket <REMOTE_STORAGE_BUCKET>` | S3 or S3-compatible bucket. Tiered storage is off when unset. |
+| `--remote-storage-prefix <REMOTE_STORAGE_PREFIX>` | Object key prefix. Defaults to `""`. |
+| `--remote-storage-region <REMOTE_STORAGE_REGION>` | Bucket region. Defaults to `AWS_REGION`, then `us-east-1`. |
+| `--remote-storage-endpoint <REMOTE_STORAGE_ENDPOINT>` | Optional S3-compatible endpoint, such as `http://localhost:9000`. |
+| `--group-streams-session-timeout-ms <GROUP_STREAMS_SESSION_TIMEOUT_MS>` | Streams group session timeout. Defaults to 45000 ms. |
+| `--group-streams-heartbeat-interval-ms <GROUP_STREAMS_HEARTBEAT_INTERVAL_MS>` | Streams group heartbeat interval. Defaults to 5000 ms. |
+| `--group-streams-num-standby-replicas <GROUP_STREAMS_NUM_STANDBY_REPLICAS>` | Standby replicas per stateful task, 0 to 2. Defaults to 0. |
 
 ## vayu topic
 
@@ -121,7 +143,7 @@ latency.
 | `--duration` | | Run for N seconds instead of `--num-records` |
 | `--warmup` | `0` | Exclude the first N seconds |
 | `--record-size` | `1024` | Value size in bytes |
-| `--throughput` | `-1` | Target records/s over all producers (`-1` = as fast as possible) |
+| `--throughput` | `-1` | Target records/s over all producers (`-1` = no rate limit) |
 | `--acks` | `all` | `0`, `1`, `-1`/`all` |
 | `--compression` | `none` | `none`, `gzip`, `snappy`, `lz4` or `zstd` |
 | `--batch-size` | `16384` | Kafka `batch.size` |

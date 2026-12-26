@@ -1,0 +1,26 @@
+---
+title: Page not found
+description: Find your way back to the VayuMQ documentation.
+template: splash
+pagefind: false
+# Starlight loads this entry for /404.html. Exclude it from ordinary docs routes.
+draft: true
+head:
+  - tag: link
+    attrs:
+      rel: canonical
+      href: https://vayumq.github.io/404.html
+  - tag: meta
+    attrs:
+      property: og:url
+      content: https://vayumq.github.io/404.html
+hero:
+  tagline: This page could not be found. Search the docs or start with the introduction.
+  actions:
+    - text: Introduction
+      link: /introduction/
+      variant: primary
+    - text: Documentation home
+      link: /
+      variant: secondary
+---

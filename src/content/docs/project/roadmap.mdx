@@ -3,35 +3,28 @@ title: Roadmap
 description: What each VayuMQ release added, and what comes next.
 ---
 
-Dates are not promised; order is. The full change list is in the
-[CHANGELOG](https://github.com/vayumq/vayumq/blob/main/CHANGELOG.md).
+Use this page to see what shipped in each release and what is planned next.
+The [changelog](https://github.com/vayumq/vayumq/blob/main/CHANGELOG.md) lists the individual changes.
 
 ## Released
 
 | Release | What it added |
 |---|---|
-| **0.1** | Apache Kafka® 4.x wire protocol; segments, retention, compaction; TLS, SASL PLAIN and SCRAM, ACLs; scheduled topics; transactions and exactly-once; KIP-848 consumer groups; share groups; 3-node replication with a Raft metadata quorum; adding and removing nodes; `vayu` CLI and bench; crash, failover and fuzz tests; 5-client compatibility suite |
-| **0.2** | DeleteRecords and OffsetDelete; retry backoff for share groups; Kafka Streams exactly-once and rolling-upgrade tests |
-| **0.3** | Scheduled topics in cluster mode; leader leases; Prometheus metrics and a Grafana dashboard; SASL/OAUTHBEARER; audit events; CIDR hosts in ACLs; connection limits; Jepsen's Kafka test suite in the repo |
-| **0.4** | Partitioned coordinator topics; rack-aware placement; follower fetching (KIP-392); controlled shutdown; auto-repair; incremental fetch sessions |
-| **0.5** | Schema Registry; HTTP Proxy; maintenance mode; recovery from lost nodes; cancelling a decommission; SSL principal mapping; an audit of replication and storage against Kafka's code |
-| **0.6** | Zero-copy fetch; topic `compression.type`, `flush.messages`, `flush.ms`; the admin API; console, Postgres CDC and MCP moved out of the broker into VayuMQ Console, VayuMQ Connect and `vayu mcp`; hardening against idle, slow and hostile connections |
-| **0.7** (current) | Broker-only nodes; several data dirs per broker (JBOD); eligible leader replicas (KIP-966); Kerberos (GSSAPI) builds; delegation tokens; `request_percentage` and `controller_mutation_rate` quotas; opt-in node journal (`--durability-log journal`); SASL login for librdkafka clients |
+| **0.1** | Apache Kafka® 4.x protocol, retention, compaction, TLS, SASL, ACLs, transactions, consumer and share groups, scheduled topics, replication and the CLI |
+| **0.2** | DeleteRecords, OffsetDelete, share group retry backoff, Kafka Streams exactly-once tests and rolling upgrade tests |
+| **0.3** | Scheduled topics in clusters, leader leases, metrics, audit events, SASL/OAUTHBEARER, connection limits and Jepsen tests |
+| **0.4** | Partitioned coordinator topics, rack-aware placement, follower fetching, controlled shutdown, auto-repair and incremental fetch sessions |
+| **0.5** | Schema Registry, HTTP Proxy, maintenance mode, recovery from lost nodes, decommission cancellation and SSL principal mapping |
+| **0.6** | Zero-copy fetch, topic compression and flush settings, and the admin API. VayuMQ Console, VayuMQ Connect and `vayu mcp` moved out of the broker. |
+| **0.7** | Broker-only nodes, several disks per broker, eligible leader replicas, Kerberos, delegation tokens, new quotas, an optional node journal and SASL login for librdkafka clients |
+| **0.8.0** (current) | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) (KIP-1071), [tiered storage](/guides/tiered-storage/) (KIP-405) and [named listeners](/guides/cluster/#named-listeners) |
+
+0.8.0 also fixes connections from Java clients older than 3.9, offset commit timeouts under
+load and incorrect broker ports on additional listeners. See the
+[0.8.0 test results](/internals/testing/#release-080).
 
 ## Next
 
-- A fair benchmark against Apache Kafka and Redpanda on dedicated cloud machines, published with
-  full configs.
-- Tiered storage on S3.
-- Kubernetes operator.
-- Deterministic simulation testing.
-- Kafka Streams groups (KIP-1071).
-- VayuMQ Console and VayuMQ Connect out of early access.
-
-## Testing roadmap
-
-1. Unit tests, client matrix, crash, failover and partition tests, protocol fuzzing, Jepsen's test
-   suite, upgrade tests and a 3-day AWS soak: **today**.
-2. Deterministic simulation: the whole cluster in a simulated world with injected crashes,
-   network splits and disk faults, each run reproducible from a seed.
-3. An independent Jepsen analysis, with the report published.
+- Reduce CPU time per MB of data.
+- Add Iceberg topics.
+- Build a Kubernetes operator.

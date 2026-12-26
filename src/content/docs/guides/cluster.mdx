@@ -23,15 +23,15 @@ Raft, the same design as Apache Kafka® in KRaft mode.
 
     ```sh
     # host1
-    vayu start --node-id 1 --advertised-host host1 --data-dir /var/lib/vayu \
+    vayu start --node-id 1 --advertised-host host1 --data-dir ./data \
       --peers 1@host1:9193,2@host2:9193,3@host3:9193
 
     # host2
-    vayu start --node-id 2 --advertised-host host2 --data-dir /var/lib/vayu \
+    vayu start --node-id 2 --advertised-host host2 --data-dir ./data \
       --peers 1@host1:9193,2@host2:9193,3@host3:9193
 
     # host3
-    vayu start --node-id 3 --advertised-host host3 --data-dir /var/lib/vayu \
+    vayu start --node-id 3 --advertised-host host3 --data-dir ./data \
       --peers 1@host1:9193,2@host2:9193,3@host3:9193
     ```
 
@@ -79,13 +79,47 @@ vayu start --node-id 1 --peers 1@host1:9193,2@host2:9193,3@host3:9193 \
 - Behind NAT or a proxy, bind the internal port with `--cluster-listen 0.0.0.0:9193` while
   `--peers` keeps the address the other nodes dial.
 
+## Named listeners
+
+Use named listeners when clients reach the same broker through different networks.
+In Kubernetes, an internal client can use the pod address. An external client can use a
+load balancer. Each client gets every broker's address for the listener it connected to.
+
+<Figure src="listeners.svg" alt="Inside Kubernetes, pod-0.svc:9092 reaches INTERNAL on port 9092. Outside, lb.example.com:31094 reaches EXTERNAL on port 9094 through a load balancer." caption="The external port clients use can differ from the port the broker listens on." />
+
+Add these options to the startup command for pod 0. Keep its cluster flags. Supply the
+[TLS certificate and key](/guides/security/#several-listeners) for `SASL_SSL`. Use each
+broker's own addresses on the other pods.
+
+```sh
+vayu start --listen INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:9094 \
+  --advertised-listeners INTERNAL://pod-0.svc:9092,EXTERNAL://lb.example.com:31094 \
+  --listener-security-protocol-map INTERNAL:PLAINTEXT,EXTERNAL:SASL_SSL \
+  --ssl-cert node.pem --ssl-key node.key
+```
+
+- `--listen` (`listeners`) sets the names and addresses the broker binds to.
+- `--advertised-listeners` (`advertised.listeners`) sets the addresses clients use.
+  Advertised hosts cannot be empty or `0.0.0.0`.
+- `--listener-security-protocol-map` (`listener.security.protocol.map`) assigns each name
+  a protocol. Names are case-insensitive. An unmapped name must itself be a protocol.
+
+VayuMQ rejects duplicate listener names, unknown protocols and advertised names missing from
+`--listen`. If you omit a listener from `--advertised-listeners`, it uses `--advertised-host`
+and its own port. The `--advertised-port` override applies only to the first listener.
+
+Use the same listener names across brokers. If a broker has no address for a client's listener,
+the client won't see that broker in metadata. Its partitions report `LEADER_NOT_AVAILABLE`.
+During a rolling upgrade, older nodes still report their single address on every listener.
+Named listeners require no new metadata level.
+
 ## Try three nodes on one machine
 
 ```sh
 P=1@127.0.0.1:9193,2@127.0.0.1:9293,3@127.0.0.1:9393
-vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir /tmp/vayu1 &
-vayu start --node-id 2 --peers $P --listen 0.0.0.0:9292 --data-dir /tmp/vayu2 &
-vayu start --node-id 3 --peers $P --listen 0.0.0.0:9392 --data-dir /tmp/vayu3 &
+vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir ./vayu1 &
+vayu start --node-id 2 --peers $P --listen 0.0.0.0:9292 --data-dir ./vayu2 &
+vayu start --node-id 3 --peers $P --listen 0.0.0.0:9392 --data-dir ./vayu3 &
 
 vayu topic create orders --partitions 3 -b localhost:9192
 vayu topic describe orders -b localhost:9192
@@ -105,7 +139,7 @@ seq 1 1000 | vayu produce orders --acks all -b localhost:9192
 kill -9 %1     # lose node 1; within about 5 s partition 1 gets a new leader
 vayu topic describe orders -b localhost:9292
 vayu consume orders --from-beginning --timeout-ms 3000 -b localhost:9292 | wc -l    # 1000
-vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir /tmp/vayu1 &   # it catches up and rejoins the ISR
+vayu start --node-id 1 --peers $P --listen 0.0.0.0:9192 --data-dir ./vayu1 &   # it catches up and rejoins the ISR
 ```
 
 ## Racks and availability zones
@@ -130,7 +164,7 @@ Start the new node with an empty data directory and `--join`, then add it from a
 
 ```sh
 # on host4
-vayu start --node-id 4 --peers 4@host4:9193 --join --data-dir /var/lib/vayu
+vayu start --node-id 4 --peers 4@host4:9193 --join --data-dir ./data
 # from anywhere
 vayu cluster add-node 4 host4:9193 -b host1:9092
 vayu cluster status -b host1:9092
@@ -154,14 +188,13 @@ status` lists them separately.
 - **Promote** to voter: `vayu cluster add-node 5 host5:9193` on the broker-only node.
 - **Demote** a voter: `vayu cluster add-node 2 host2:9193 --broker-only`. Refused unless the
   remaining voters have a live majority.
-- Needs metadata level 9, so every node must run 0.7 (see [rolling upgrades](/guides/operations/#rolling-upgrades-and-rollback)).
+- Needs metadata level 9, so every node must run 0.7 or later (see [rolling upgrades](/guides/operations/#rolling-upgrades-and-rollback)).
 
 Keep an odd number of voters: an even count tolerates no more failures than one less.
 
 ## Move partitions onto new nodes
 
-Use Kafka's own tool. `--throttle` limits only replicas that are still catching up, so
-`acks=all` writes are never slowed:
+Use Kafka's reassignment tool. The throttle applies only to replicas that are still catching up.
 
 ```sh
 kafka-reassign-partitions.sh --bootstrap-server host1:9092 \

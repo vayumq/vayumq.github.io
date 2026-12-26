@@ -1,19 +1,17 @@
 ---
 title: Introduction
-description: What VayuMQ is, what it is for, and what state it is in at 0.7.0.
+description: What VayuMQ is, what it is for, and what state it is in at 0.8.0.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 import Figure from '../../components/Figure.astro';
 
-**VayuMQ is a data streaming platform that speaks the Apache Kafka® protocol.** It is the system
-in the middle of your real-time data: services, databases and devices write events to it, and
-other services, warehouses, stream processors and AI agents read them, in order, as often as
-they need.
+**VayuMQ is a data streaming platform that speaks the Apache Kafka® protocol.** Services,
+databases and devices write events to it. Other services, warehouses, stream processors and
+AI agents can read them in order and replay them later.
 
-It is one open-source binary, `vayu`, written in Rust. It is not a wrapper or fork of Kafka: the
-server, storage, replication, consumer groups and security are VayuMQ's own code. Your Kafka
-applications connect by changing one address.
+VayuMQ runs as one open-source Rust binary, `vayu`. Point your Kafka applications at the
+broker with `bootstrap.servers`.
 
 <Figure src="architecture.svg" alt="Sources (order service, payment service, Postgres CDC, devices, HTTP clients) write to a three-node VayuMQ cluster with partition leaders and followers and a Raft metadata quorum; microservices, Kafka Streams apps, a warehouse, a search index and AI agents read from it." caption="Where VayuMQ sits: between the systems that produce events and the systems that use them." />
 
@@ -22,8 +20,10 @@ applications connect by changing one address.
 - **Event-driven microservices.** Orders, payments and inventory events between services.
 - **Change data capture.** Database changes into a warehouse, lake or search index, with
   [VayuMQ Connect](/guides/connect/) or Debezium.
-- **Stream processing.** Kafka Streams apps, including exactly-once (`exactly_once_v2`).
-- **Log, metrics and clickstream pipelines.** High-volume append-only data with retention.
+- **Stream processing.** With [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071),
+  the broker assigns tasks and creates internal topics for Kafka Streams 4.x apps.
+- **Log, metrics and clickstream pipelines.** Keep recent events on disk and replay older ones
+  from S3 with [tiered storage](/guides/tiered-storage/).
 - **Payments and ledgers.** Events that must not be lost: writes are on disk before they are
   acknowledged, and every release is tested with crashes and network faults.
 - **IoT and telemetry ingestion.** Many producers, many partitions, consumers at their own pace.
@@ -33,7 +33,7 @@ applications connect by changing one address.
 
 | You need | VayuMQ |
 |---|---|
-| Kafka clients and tools, unchanged | Kafka 4.x protocol, 64 APIs ([compatibility](/guides/kafka-compatibility/)) |
+| Kafka clients and tools, unchanged | Kafka 4.x protocol ([compatibility](/guides/kafka-compatibility/)) |
 | No data loss when a node dies | 3 replicas, `acks=all`, fsync before ack by default ([cluster](/guides/cluster/)) |
 | Few moving parts | One binary per node. No JVM, no ZooKeeper, no separate controller |
 | Day-2 operations | Rolling upgrades with rollback, auto-repair, maintenance mode, broker-only nodes, several disks per broker ([operations](/guides/operations/)) |
@@ -61,13 +61,11 @@ programs, so the broker stays one focused process. `vayu console`, `vayu start -
 
 ## Current status
 
-<Aside type="note" title="0.7.0 is ready for production pilots">
-Single nodes and clusters are tested for every release: kill -9, failover, network partitions,
-controlled restarts, auto-repair, rolling upgrades with rollback and Jepsen's Kafka test suite.
-A 3-day soak on AWS (0.4.0 build) acknowledged 51,840,315 records and read every one back, 0 lost.
-Not proven yet: an independent Jepsen analysis and a multi-day soak of 0.7 itself. Not supported
-yet: Kafka Streams groups (KIP-1071) and tiered storage. See [testing](/internals/testing/) and the
-[known gaps](/guides/kafka-compatibility/#known-gaps).
+<Aside type="note" title="0.8.0 is ready for production pilots">
+All 44 cluster test scripts passed. Tests covered upgrades from 0.6.0 and 0.7.0 with rollback.
+In the tiered storage test, consumers read back all 156,594 acknowledged records unchanged
+after two leader failures during uploads and a restart. See the [test results](/internals/testing/)
+and [known gaps](/guides/kafka-compatibility/#known-gaps).
 </Aside>
 
 ## Next steps

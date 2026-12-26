@@ -3,7 +3,8 @@
 interface Props { name: string; alt?: string; caption?: string }
 const { name, caption } = Astro.props;
 const runs = import.meta.glob('../proof/*.txt', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-const text = runs[`../proof/${name}.txt`];
+// Hide temporary paths from individual test machines in the published output.
+const text = runs[`../proof/${name}.txt`]?.replace(/\/tmp\/vayumq-\S+/g, '[temporary path]');
 if (text === undefined) throw new Error(`no proof output named ${name}`);
 ---
 <figure class="vy-figure vy-proof">

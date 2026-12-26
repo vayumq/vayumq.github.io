@@ -9,7 +9,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'VayuMQ',
-      description: 'VayuMQ is a Kafka-compatible data streaming platform in one open-source binary: real-time data pipelines, event-driven services and change data capture, with your Kafka clients unchanged.',
+      description: 'VayuMQ is an Apache Kafka®-compatible data streaming platform in one open-source binary: real-time data pipelines, event-driven services and change data capture, with your Kafka clients unchanged.',
       logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', replacesTitle: true },
       favicon: '/favicon.svg',
       customCss: [
@@ -37,6 +37,7 @@ export default defineConfig({
             'guides/kafka-compatibility',
             'guides/cluster',
             'guides/operations',
+            'guides/tiered-storage',
             'guides/security',
             'guides/transactions',
             'guides/kafka-streams',

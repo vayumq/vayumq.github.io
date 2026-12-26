@@ -1,18 +1,14 @@
 ---
-title: Kafka Streams
-description: Run Kafka Streams apps on VayuMQ unchanged, including exactly_once_v2, state stores, changelogs and repartition topics.
+title: Apache Kafka® Streams
+description: Configure a Streams app for exactly-once processing and broker-side task assignment on VayuMQ.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
-Kafka Streams is Apache Kafka®'s Java library for stream processing: joins, aggregations and
-windowed counts that keep their state in local stores backed by topics. It needs nothing special
-from the broker beyond the Kafka protocol, and it runs on VayuMQ unchanged. Use this page to
-check the settings for a VayuMQ cluster.
+Run an Apache Kafka® Streams app on VayuMQ with exactly-once processing. The example counts orders by
+key. You can also let the broker assign tasks and create internal topics with Streams groups.
 
 ## Configure an app
 
-Point `bootstrap.servers` at VayuMQ. For exactly-once processing, use `exactly_once_v2`:
+Point `bootstrap.servers` at VayuMQ. For exactly-once processing, use `exactly_once_v2`.
 
 ```java
 Properties p = new Properties();
@@ -31,19 +27,62 @@ b.stream("orders", Consumed.with(Serdes.String(), Serdes.String()))
 new KafkaStreams(b.build(), p).start();
 ```
 
-What VayuMQ provides for it:
+The example uses these broker features.
 
 - **Transactions (KIP-890, V2)** for `exactly_once_v2`: output records, changelog writes and input
   offsets commit together. See [transactions](/guides/transactions/).
 - **Compacted topics** for changelogs, so a restarted instance restores its state stores.
 - **DeleteRecords**, which Streams uses to purge consumed records from repartition topics.
-- **Consumer groups**, classic or the KIP-848 consumer protocol, for task assignment.
 - **`read_committed`** fetches up to the last stable offset.
 
 On a cluster, set `replication.factor` to 3 so internal topics survive a node loss like your
 other topics. On a single node, leave it at the default.
 
+## Streams groups (KIP-1071)
+
+In Kafka Streams 4.x, set `group.protocol=streams` to let the broker assign tasks.
+First [upgrade every node](/guides/operations/#rolling-upgrades-and-rollback) in the cluster
+to 0.8.0 or later. Until metadata level 10, clients get `UNSUPPORTED_VERSION`.
+
+Add this property before starting the app in the example above.
+
+```java
+p.put("group.protocol", "streams");
+```
+
+The first member sends the topology in `StreamsGroupHeartbeat`. The broker checks the source topics and partition counts.
+It creates missing repartition and changelog topics. This needs `CREATE` on the topic or
+cluster. If permission is missing, the heartbeat reports it.
+
+The sticky assignor places stateful tasks first. It tries to keep each task with its previous
+owner and balances work across instances and threads. The broker revokes a task before moving
+it, so only one member runs it at a time. It checks the member epoch for each task on offset
+commits, including exactly-once commits.
+
+### Broker settings
+
+These `vayu start` flags apply to Streams groups.
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--group-streams-session-timeout-ms` | `45000` | Session timeout in milliseconds |
+| `--group-streams-heartbeat-interval-ms` | `5000` | Heartbeat interval in milliseconds |
+| `--group-streams-num-standby-replicas` | `0` | Standby replicas per stateful task, from 0 to 2 |
+
+### Manage a group
+
+`ListGroups` reports type `streams`. `StreamsGroupDescribe` returns group details. Use `kafka-streams-groups.sh` with `--list`, `--describe`
+or `--delete`. An empty classic group with only offsets becomes a Streams group when a
+Streams member joins. An empty Streams group can switch back when a classic member joins.
+
+VayuMQ does not support topology updates on a running group, regex source topics, topology
+descriptions (KIP-1331), rack-aware standby placement or per-group settings. It does not
+assign warm-up tasks.
+
 ## Tested under failure
+
+`tests/streams-groups.sh` checks exactly-once processing with `group.protocol=streams` on
+one and three nodes. It tests failures and scaling.
 
 `tests/streams-eos.sh` runs two instances of a Streams app on a 3-node cluster. The app re-keys a
 topic through a repartition topic into a count and sum state store with a changelog. Meanwhile
@@ -56,8 +95,3 @@ topic with DeleteRecords.
 ```sh
 tests/streams-eos.sh     # in the main repository; needs Docker
 ```
-
-<Aside type="caution" title="Not supported yet">
-The new Streams rebalance protocol, Kafka Streams groups (KIP-1071, `group.protocol=streams`), is
-not implemented. Streams apps use the regular consumer group protocol, which is the default.
-</Aside>

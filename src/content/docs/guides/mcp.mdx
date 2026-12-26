@@ -5,7 +5,7 @@ description: Let Claude, Cursor and other AI agents read, search and diagnose yo
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Use `vayu mcp` when you want an AI agent to work with live data: answer "why is the billing group lagging?", check cluster health, or find the records for one customer. It is a [Model Context Protocol](https://modelcontextprotocol.io) server built into the `vayu` binary. It runs as its own process and connects as a normal Kafka client, so it also works against Apache Kafka® or any Kafka-compatible cluster. It is read-only unless you allow writes.
+Use `vayu mcp` when you want an AI agent to work with live data: answer "why is the billing group lagging?", check cluster health, or find the records for one customer. It is a [Model Context Protocol](https://modelcontextprotocol.io) server built into the `vayu` binary. It runs as a separate process and connects as an Apache Kafka® client. It is read-only unless you allow writes.
 
 ## Tools
 

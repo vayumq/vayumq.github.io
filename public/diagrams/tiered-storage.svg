@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 270" width="900" height="270" role="img" aria-labelledby="t">
+  <title id="t">The broker copies closed segments to S3 and reads older offsets for the consumer</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#111"/>
+    </marker>
+  </defs>
+  <style>
+    text { font: 14px 'DM Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #111; text-anchor: middle; }
+    .heading { font-size: 16px; font-weight: 600; }
+    .box, .segment { fill: #fff; stroke: #111; stroke-width: 1.5; }
+    .segment { fill: #FFF3E4; }
+    .flow { fill: none; stroke: #111; stroke-width: 1.5; marker-end: url(#arrow); }
+  </style>
+  <rect width="900" height="270" rx="16" fill="#fff"/>
+
+  <rect class="box" x="26" y="66" width="140" height="138" rx="12"/>
+  <text class="heading" x="96" y="141">consumer</text>
+  <path class="flow" d="M166 103H280"/>
+  <text x="224" y="90">fetch</text>
+  <path class="flow" d="M282 167H168"/>
+  <text x="224" y="191">records</text>
+
+  <rect class="box" x="282" y="28" width="202" height="214" rx="12"/>
+  <text class="heading" x="383" y="61">broker</text>
+  <text x="383" y="88">local disk</text>
+  <rect class="segment" x="302" y="111" width="162" height="44" rx="7"/>
+  <text x="383" y="138">closed segment</text>
+  <rect class="box" x="302" y="171" width="162" height="44" rx="7"/>
+  <text x="383" y="198">active segment</text>
+
+  <path class="flow" d="M484 103H670"/>
+  <text x="578" y="70">copy closed</text>
+  <text x="578" y="89">segments</text>
+  <path class="flow" d="M672 167H486"/>
+  <text x="578" y="191">older records</text>
+  <text x="578" y="210">(ranged GET)</text>
+
+  <rect class="box" x="672" y="28" width="202" height="214" rx="12"/>
+  <text class="heading" x="773" y="61">S3 bucket</text>
+  <text x="773" y="88">remote copies</text>
+  <rect class="segment" x="692" y="111" width="162" height="44" rx="7"/>
+  <text x="773" y="138">older segment</text>
+  <rect class="segment" x="692" y="171" width="162" height="44" rx="7"/>
+  <text x="773" y="198">older segment</text>
+</svg>

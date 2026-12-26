@@ -134,6 +134,9 @@ The Kafka console producer (4.3.1) and confluent-kafka (2.16.2) settings above w
 
 ## Several listeners
 
+See [named listeners](/guides/cluster/#named-listeners) to advertise different addresses
+for clients inside and outside Kubernetes.
+
 Kafka-style listener lists work, for example TLS for remote clients and plain loopback for local tools:
 
 ```sh
@@ -209,7 +212,7 @@ clients log in with keytabs or tickets.
 1. **Get a Kerberos build.** Kerberos is not in the standard binary or image. Use one of:
     - the `vayu-<target>-kerberos.tar.gz` Linux archives on each release (x86_64 and aarch64).
       They need MIT krb5's library: `apt install libgssapi-krb5-2` or `dnf install krb5-libs`;
-    - the image `ghcr.io/vayumq/vayumq:kerberos` (or a fixed version, `:v0.7.0-kerberos`);
+    - the image `ghcr.io/vayumq/vayumq:v0.8.0-kerberos`.
     - your own build: `cargo build --release --features gssapi` (needs `libkrb5-dev` and libclang).
 
 2. **Create the broker's principal and keytab** in your KDC, one per broker:
@@ -282,7 +285,7 @@ kafka-delegation-tokens.sh --bootstrap-server localhost:9092 --command-config al
 - A user may create tokens for itself. Creating one for another owner needs `CreateTokens` on
   that user (`vayu acl add --allow-principal User:svc --operation CreateTokens --user-principal User:alice`).
 - Changing the secret invalidates every token. A token past its expiry is refused at once.
-- In a cluster, tokens work once every node runs 0.7 (metadata level 9).
+- In a cluster, tokens work once every node runs 0.7 or later (metadata level 9).
 
 ## ACL rules
 
@@ -329,7 +332,7 @@ kafka-configs.sh --bootstrap-server localhost:9092 --alter --entity-type users -
   --add-config producer_byte_rate=10485760,request_percentage=50
 ```
 
-`request_percentage` and `controller_mutation_rate` work in a cluster once every node runs 0.7.
+`request_percentage` and `controller_mutation_rate` work in a cluster once every node runs 0.7 or later.
 Each broker enforces quotas for its own connections, as Kafka does; `controller_mutation_rate` is
 counted per receiving broker, not cluster-wide.
 

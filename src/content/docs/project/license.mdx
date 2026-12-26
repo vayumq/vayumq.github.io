@@ -11,12 +11,12 @@ description: VayuMQ Community is AGPL-3.0; a commercial license is available.
 
 - You can use, modify and run VayuMQ for any purpose, including commercially.
 - If you **modify** VayuMQ and let others use it over a network (for example as a hosted service), you must offer them the source of your modified version under the AGPL.
-- Running an unmodified VayuMQ as your company's internal broker, and connecting your own applications to it over the Kafka protocol, is generally understood not to make your applications AGPL: they are separate programs talking over the network.
+- Running an unmodified VayuMQ as your company's internal broker, and connecting your own applications to it over the Apache Kafka® protocol, is generally understood not to make your applications AGPL: they are separate programs talking over the network.
 
 This is a plain-language summary, not legal advice; the license text is what counts.
 
 ## Third-party code
 
-VayuMQ uses open-source crates under permissive licenses (for example `tokio`, `rustls`, `rmcp`), and ships a maintained copy of kafka-protocol-rs (MIT OR Apache-2.0) as `crates/vayumq-protocol`. VayuMQ Connect's `vayu-flow` is built on Bento (MIT). Designs are studied from Apache-2.0 projects such as Apache Kafka®, with sources cited in the code.
+VayuMQ uses open-source crates under permissive licenses (for example `tokio`, `rustls`, `rmcp`), and ships a maintained copy of kafka-protocol-rs (MIT OR Apache-2.0) as `crates/vayumq-protocol`. VayuMQ Connect's `vayu-flow` is built on Bento (MIT). Designs are studied from Apache-2.0 projects such as Apache Kafka, with sources cited in the code.
 
 This documentation site is built with [Astro Starlight](https://starlight.astro.build) (MIT).

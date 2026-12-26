@@ -1,14 +1,13 @@
 ---
 title: Configuration
-description: Every vayu start flag and environment variable in 0.7.0, the client connection flags, and the topic configs VayuMQ accepts.
+description: Every vayu start flag and environment variable in 0.8.0, the client connection flags, and the topic configs VayuMQ accepts.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-VayuMQ has no config file: every broker setting is a flag of `vayu start` or the environment
-variable next to it. The defaults are safe for production, so most nodes need only the network,
-storage and cluster flags. This page lists every flag `vayu start --help` shows in 0.7.0, grouped
-by purpose. The Kafka setting each one mirrors is named where there is one.
+Use this page to configure a VayuMQ 0.8.0 broker, connect an Apache Kafka® client or set
+topic retention. Set broker options with `vayu start` flags or their environment variables.
+Run `vayu start --help` to see the full list.
 
 ## Broker: `vayu start`
 
@@ -16,7 +15,9 @@ by purpose. The Kafka setting each one mirrors is named where there is one.
 
 | Flag | Env | Default | What it does |
 |---|---|---|---|
-| `--listen` | `VAYUMQ_LISTEN` | `0.0.0.0:9092` | Kafka listeners, comma-separated `[PROTOCOL://]host:port`; PROTOCOL is `PLAINTEXT` (default), `SSL`, `SASL_PLAINTEXT` or `SASL_SSL` |
+| `--listen` | `VAYUMQ_LISTEN` | `0.0.0.0:9092` | Comma-separated `[NAME://]host:port` addresses. Use a mapped name or a protocol. The default protocol is `PLAINTEXT`. |
+| `--advertised-listeners` | `VAYUMQ_ADVERTISED_LISTENERS` | `""` | Comma-separated `NAME://host:port` addresses for names in `--listen`. Omitted listeners use `--advertised-host` and their own port. |
+| `--listener-security-protocol-map` | `VAYUMQ_LISTENER_SECURITY_PROTOCOL_MAP` | `""` | Comma-separated `NAME:PROTOCOL` pairs. Use `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT` or `SASL_SSL`. |
 | `--advertised-host` | `VAYUMQ_ADVERTISED_HOST` | `localhost` | Host name clients are told to connect to |
 | `--advertised-port` | `VAYUMQ_ADVERTISED_PORT` | the listen port | Port clients are told to connect to (set it when a container maps the port); applies to the first listener |
 | `--data-dir` | `VAYUMQ_DATA_DIR` | `./data` | Where topics and offsets are stored |
@@ -25,6 +26,21 @@ by purpose. The Kafka setting each one mirrors is named where there is one.
 | `--durability-log` | `VAYUMQ_DURABILITY_LOG` | `partition` | `partition` fsyncs each partition written; `journal` also appends to one node journal and fsyncs only that before the ack |
 | `--default-partitions` | `VAYUMQ_DEFAULT_PARTITIONS` | 1 | Partitions for auto-created topics and CreateTopics with no count |
 | `--default-replication-factor` | `VAYUMQ_DEFAULT_REPLICATION_FACTOR` | 3, or the node count if smaller | Replication factor of topics created without one |
+
+See [named listeners](/guides/cluster/#named-listeners) for a Kubernetes example.
+
+### Tiered storage
+
+Configure the same bucket on every broker. Then enable [tiered storage](/guides/tiered-storage/)
+in the [topic configs](#topic-configs). Credentials come from the AWS environment, web
+identity, an ECS task role or the EC2 instance role.
+
+| Flag | Env | Default | What it does |
+|---|---|---|---|
+| `--remote-storage-bucket` | `VAYUMQ_REMOTE_STORAGE_BUCKET` | unset (off) | S3 or S3-compatible bucket for closed segments |
+| `--remote-storage-prefix` | `VAYUMQ_REMOTE_STORAGE_PREFIX` | `""` | Key prefix for every object |
+| `--remote-storage-region` | `VAYUMQ_REMOTE_STORAGE_REGION` | `AWS_REGION`, then `us-east-1` | Bucket region |
+| `--remote-storage-endpoint` | `VAYUMQ_REMOTE_STORAGE_ENDPOINT` | unset | S3-compatible endpoint such as `http://localhost:9000` for MinIO |
 
 ### TLS
 
@@ -115,9 +131,14 @@ See [Run a cluster](/guides/cluster/) and [operations](/guides/operations/).
 | `--group-consumer-migration-policy` | `VAYUMQ_GROUP_CONSUMER_MIGRATION_POLICY` | `bidirectional` | Converting groups between classic and consumer protocols: `disabled`, `upgrade`, `downgrade`, `bidirectional` |
 | `--group-consumer-session-timeout-ms` | `VAYUMQ_GROUP_CONSUMER_SESSION_TIMEOUT_MS` | 45000 | Consumer protocol session timeout |
 | `--group-consumer-heartbeat-interval-ms` | `VAYUMQ_GROUP_CONSUMER_HEARTBEAT_INTERVAL_MS` | 5000 | Consumer protocol heartbeat interval |
+| `--group-streams-session-timeout-ms` | `VAYUMQ_GROUP_STREAMS_SESSION_TIMEOUT_MS` | 45000 | Streams group session timeout (`group.streams.session.timeout.ms`) |
+| `--group-streams-heartbeat-interval-ms` | `VAYUMQ_GROUP_STREAMS_HEARTBEAT_INTERVAL_MS` | 5000 | Streams group heartbeat interval (`group.streams.heartbeat.interval.ms`) |
+| `--group-streams-num-standby-replicas` | `VAYUMQ_GROUP_STREAMS_NUM_STANDBY_REPLICAS` | 0 | Standby replicas per stateful task, 0 to 2 (`group.streams.num.standby.replicas`) |
 | `--transaction-version` | `VAYUMQ_TRANSACTION_VERSION` | 2 | 2 lets clients use transactions V2 (KIP-890); 0 keeps them on V1 |
 | `--producer-id-expiration-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_MS` | 86400000 | Forget a producer id idle this long with no open transaction |
 | `--producer-id-expiration-check-interval-ms` | `VAYUMQ_PRODUCER_ID_EXPIRATION_CHECK_INTERVAL_MS` | 600000 | How often idle producer ids are looked for |
+
+[Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) need metadata level 10.
 
 <Aside type="note" title="Moved in 0.6">
 `--console`, `--console-allow-writes`, `--console-insecure-no-auth`, `--console-config`, `--mcp`,
@@ -164,7 +185,7 @@ takes the same connection flags. Flags win over environment variables.
 
 ## Topic configs
 
-VayuMQ accepts these topic configs, with Apache Kafka®'s defaults except `flush.messages`. Set them
+VayuMQ accepts these topic configs, with Kafka's defaults except `flush.messages`. Set them
 at creation (`vayu topic create --config`, `kafka-topics.sh --config`) or later
 (`kafka-configs.sh --alter`). Anything else is rejected with `INVALID_CONFIG`.
 
@@ -173,6 +194,9 @@ at creation (`vayu topic create --config`, `kafka-topics.sh --config`) or later
 | `cleanup.policy` | `delete` | `delete`, `compact`, `compact,delete` |
 | `retention.ms` | `604800000` (7 days) | ≥ −1; `-1` = no time limit |
 | `retention.bytes` | `-1` (no limit) | any number; per partition |
+| `remote.storage.enable` | `false` | `true` copies closed segments to the bucket. Once enabled, it cannot be disabled. |
+| `local.retention.ms` | `-2` | Local retention in milliseconds. `-2` inherits `retention.ms`. |
+| `local.retention.bytes` | `-2` | Local bytes per partition. `-2` inherits `retention.bytes`. |
 | `segment.bytes` | `1073741824` (1 GiB) | 1 MiB to 2³¹−1 |
 | `segment.ms` | `604800000` (7 days) | ≥ 1 |
 | `max.message.bytes` | `1048588` | largest record batch accepted |
@@ -191,6 +215,10 @@ at creation (`vayu topic create --config`, `kafka-topics.sh --config`) or later
 | `max.compaction.lag.ms` | `9223372036854775807` | ≥ 1, and ≥ `min.compaction.lag.ms` |
 | `leader.replication.throttled.replicas` | empty | set by `kafka-reassign-partitions.sh --throttle` |
 | `follower.replication.throttled.replicas` | empty | set by `kafka-reassign-partitions.sh --throttle` |
+
+Tiered topics require a bucket and metadata level 11. They cannot use compaction.
+Total retention covers local and remote data. If a total limit is finite, the corresponding
+local value cannot be `-1` or exceed that limit.
 
 `compression.*`, `flush.messages` and `flush.ms` need metadata level 8 (every node on 0.6 or later).
 

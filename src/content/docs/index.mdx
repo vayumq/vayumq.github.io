@@ -1,10 +1,10 @@
 ---
 title: VayuMQ
-description: VayuMQ is a Kafka-compatible data streaming platform in one open-source binary. Your Kafka apps, Kafka Streams and connectors work unchanged.
+description: VayuMQ is an Apache Kafka®-compatible data streaming platform in one open-source Rust binary.
 template: splash
 hero:
-  title: Kafka-compatible data streaming in one open-source binary.
-  tagline: VayuMQ moves events between your services, databases, warehouses and AI agents, durably and in order. Your Apache Kafka® clients, Kafka Streams apps and connectors work unchanged. Every release is tested against data loss.
+  title: Apache Kafka®-compatible data streaming in one Rust binary.
+  tagline: VayuMQ moves events between your services, databases, warehouses and AI agents, durably and in order. Your Kafka clients, Kafka Streams apps and connectors work unchanged. Every release is tested against data loss.
   actions:
     - text: Quickstart
       link: /quickstart/
@@ -22,7 +22,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Figure from '../../components/Figure.astro';
 
 <div class="vy-stats">
-  <div><b>64</b><span>Kafka APIs implemented</span></div>
+  <div><b>44</b><span>cluster test scripts passed in 0.8.0</span></div>
   <div><b>5 clients</b><span>Java, librdkafka, Go, Node and the Kafka CLI pass the same suite</span></div>
   <div><b>0 lost</b><span>acked records after 10 leader kills on 3 nodes</span></div>
   <div><b>51.8M</b><span>records in a 3-day AWS soak, every one read back</span></div>
@@ -32,13 +32,15 @@ import Figure from '../../components/Figure.astro';
 
 <CardGrid>
   <Card title="Drop-in for Kafka" icon="approve-check">
-    Stock Java, librdkafka, Go and Node clients. Transactions, Kafka Streams exactly-once, both consumer group protocols and share groups. Migration is a change of bootstrap address.
+    Use your existing clients and connectors. Run exactly-once processing with
+    [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071). The broker assigns tasks and creates internal topics.
   </Card>
   <Card title="Simple to run" icon="rocket">
-    One binary, no JVM, no ZooKeeper. Safe defaults. Auto-repair of dead nodes, rolling upgrades with rollback, broker-only nodes and several disks per broker.
+    Upgrade one node at a time. Use several disks per broker and keep older data in S3
+    with [tiered storage](/guides/tiered-storage/).
   </Card>
   <Card title="Tested against data loss" icon="warning">
-    Every release: kill -9, network partitions, crash and upgrade tests, with zero acknowledged records lost. By default a write is on disk before it is acknowledged.
+    Every release faces crashes, network partitions and rolling upgrades. Tests check every acknowledged record. By default a write is on disk before it is acknowledged.
   </Card>
   <Card title="Security for regulated teams" icon="seti:lock">
     TLS and mTLS, SASL PLAIN, SCRAM, OAUTHBEARER and Kerberos, ACLs, quotas, delegation tokens and an audit log.
@@ -51,5 +53,5 @@ import Figure from '../../components/Figure.astro';
   <LinkCard title="Quickstart" description="Run a broker and produce and consume records in a few minutes." href="/quickstart/" />
   <LinkCard title="Concepts" description="Topics, partitions, replication and consumer groups, with pictures." href="/concepts/" />
   <LinkCard title="Run a cluster" description="Three nodes, mutual TLS, racks, adding and removing nodes." href="/guides/cluster/" />
-  <LinkCard title="Kafka compatibility" description="Every API and version VayuMQ answers, the client matrix and the known gaps." href="/guides/kafka-compatibility/" />
+  <LinkCard title="Kafka compatibility" description="Check client versions, supported APIs and known gaps." href="/guides/kafka-compatibility/" />
 </CardGrid>

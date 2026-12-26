@@ -1,16 +1,27 @@
 ---
-title: Kafka compatibility
-description: The Kafka APIs and versions VayuMQ answers, which clients are tested, how to migrate, and what is not supported yet.
+title: Apache Kafka® compatibility
+description: Check client versions, supported APIs and remaining gaps before migrating to VayuMQ 0.8.0.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+Check your Apache Kafka® clients and tools before migrating to VayuMQ. VayuMQ targets
+Kafka 4.x clients. Use `ApiVersions` to check which API versions the broker offers.
 
-VayuMQ targets **Apache Kafka® 4.x clients** (the KRaft era). Use this page to check that your
-clients and tools will work before you migrate, and to see what is not supported yet.
+## Support in 0.8.0
 
-VayuMQ only advertises an API version once its handler is real and tested, because clients trust
-the `ApiVersions` answer. Anything not listed below is refused, and well-behaved clients fall back
-or report a clear error.
+- **Java clients older than 3.9 need VayuMQ 0.8.0 or later.** They could disconnect just
+  after `ApiVersions`. For requests below v4, the broker now omits features whose minimum
+  version is 0. The Java 3.7.0 console producer and consumer both passed on 0.8.0.
+- **[Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) (KIP-1071)**
+  let Kafka Streams 4.x apps use `group.protocol=streams`. At metadata level 10 the broker
+  assigns tasks and creates internal topics. `kafka-streams-groups.sh` works.
+- **[Tiered storage](/guides/tiered-storage/) (KIP-405)** requires metadata level 11.
+  On topics with `remote.storage.enable=true`, Fetch and ListOffsets can read older offsets
+  from S3. Use `earliest-local` to find the local start and `latest-tiered` for the last remote offset.
+- **[Named listeners](/guides/cluster/#named-listeners)** return each broker's address and
+  port for the listener the client used. They need no new metadata level.
+- **Offset commits** now share a disk write when commits arrive during a write. This fixes
+  timeouts under load for clients that commit after every poll. Each commit still waits for
+  durability.
 
 ## Migrating an application
 
@@ -44,8 +55,7 @@ Details on [testing](/internals/testing/).
 
 ## Supported APIs
 
-64 APIs, from the `SUPPORTED` tables in the code (`src/server.rs`, `src/group.rs`, `src/share.rs`,
-`src/txn.rs`, `src/admin.rs`, `src/cluster/apis.rs`).
+In a cluster, the broker advertises the Streams group APIs at metadata level 10.
 
 | API | Versions | Area |
 |---|---|---|
@@ -53,7 +63,7 @@ Details on [testing](/internals/testing/).
 | Metadata | 0–12 | Core |
 | Produce | 3–12 | Core |
 | Fetch | 4–12 | Core |
-| ListOffsets | 1–8 | Core |
+| ListOffsets | 1–8, plus v9 for `latest-tiered` | Core |
 | CreateTopics | 2–7 | Admin |
 | DeleteTopics | 1–6 | Admin |
 | CreatePartitions | 0–3 | Admin |
@@ -77,6 +87,8 @@ Details on [testing](/internals/testing/).
 | DeleteGroups | 0–2 | Consumer groups |
 | ConsumerGroupHeartbeat | 0–1 | Consumer groups (KIP-848) |
 | ConsumerGroupDescribe | 0–1 | Consumer groups (KIP-848) |
+| StreamsGroupHeartbeat | 0 | Streams groups (KIP-1071) |
+| StreamsGroupDescribe | 0 | Streams groups (KIP-1071) |
 | ShareGroupHeartbeat | 1 | Share groups (KIP-932) |
 | ShareGroupDescribe | 1 | Share groups (KIP-932) |
 | ShareFetch | 1 | Share groups (KIP-932) |
@@ -120,14 +132,12 @@ error codes: one v2 record batch per partition, CRC, timestamps against `message
 
 ## Known gaps
 
-<Aside type="caution">
-These are not supported in 0.7.0. A client that needs them gets an error or a documented
-fallback, never silent misbehaviour.
-</Aside>
-
-- **Kafka Streams groups (KIP-1071)** and `UpdateFeatures` are not implemented. Kafka Streams
-  apps work with the regular consumer group protocol.
-- **Tiered storage** is not available.
+- VayuMQ does not implement `UpdateFeatures`.
+- **Streams groups** do not support topology changes at runtime, regex source topics,
+  topology descriptions (KIP-1331), rack-aware standby placement or per-group settings.
+- **Tiered topics** cannot use compaction. Share groups can only read local data.
+  `earliest-pending-upload` requires ListOffsets v11, which VayuMQ does not offer.
+  See [tiered storage limits](/guides/tiered-storage/#limits).
 - **Old clients:** Produce below v3, Fetch below v4 and message formats older than v2 (pre-0.11
   clients) are not supported.
 - **Topic configs:** only the configs in the [configuration reference](/reference/configuration/#topic-configs)

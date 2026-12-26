@@ -15,9 +15,8 @@ Apache Kafka® tools (`kafka-reassign-partitions.sh`, `kafka-leader-election.sh`
 ## Restart a node (controlled shutdown)
 
 Stop a node with SIGTERM (`systemctl stop`, `kubectl delete pod`, Ctrl-C), never `kill -9`.
-The node then hands its partitions to other in-sync replicas before it exits, so each partition
-pauses for about a second instead of the 5 to 9 seconds a crash costs. In
-`tests/controlled-shutdown.sh` the longest pause was 1.9 s, with 0 records lost.
+The node hands its partitions to other in-sync replicas before it exits.
+In `tests/controlled-shutdown.sh`, all 54,050 acknowledged records were read back once.
 
 A stopping controller hands the Raft leadership to the most caught-up voter. Restart nodes one at
 a time, and wait until `vayu cluster status` shows the node back in every ISR before the next one.
@@ -39,22 +38,27 @@ is not finished.
 
 </Steps>
 
-**How rollback works.** Each release has a *metadata level*: 0.5 is level 7, 0.6 is level 8, 0.7
-is level 9. The cluster stays at the old level until every node, voter or broker-only, reports
-support for the new one. Until then, an upgraded node can go back to the previous binary.
+**How rollback works.** The cluster stays at its old metadata level until every node supports
+the new level. This includes broker-only nodes. During an upgrade to 0.8.0, you can still
+return a node to 0.7 before finalization.
 
-<Aside type="caution" title="After step 5 there is no way back">
-Once the new level is finalized, the old binary refuses to start on the node's data ("run a newer
-VayuMQ") and the node is fine again on the new one. After level 9, a node can no longer go back to 0.6.
+<Aside type="caution" title="Rollback ends at finalization">
+After finalization the old binary refuses to start on the node's data. Restart the node with
+the new binary.
 </Aside>
 
-Features that need level 9 (every node on 0.7): broker-only nodes, eligible leader replicas,
-delegation tokens, the `request_percentage` and `controller_mutation_rate` quotas, and reporting
-replicas on a failed disk offline. Before that they are refused with a clear error.
+| Metadata level | Minimum release | Features |
+|---|---|---|
+| 7 | 0.5 | Recovery of replicas from lost nodes |
+| 8 | 0.6 | Topic compression and flush settings |
+| 9 | 0.7 | Broker-only nodes, eligible leader replicas, delegation tokens, request and controller mutation quotas, offline replicas on failed disks |
+| 10 | 0.8 | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) |
+| 11 | 0.8 | [Tiered storage](/guides/tiered-storage/) |
 
-`tests/upgrade.sh` runs the upgrade from the previous release under load with an acks=all
-producer and a consumer group, including rollbacks before and after the level is finalized. The
-0.4.0 to 0.5.0 run acknowledged 220,552 records with 0 lost and 0 duplicated.
+[Named listeners](/guides/cluster/#named-listeners) need no new metadata level.
+
+`tests/upgrade.sh` covered upgrades from 0.7.0 and 0.6.0 to 0.8.0 under load. It tested
+rollback before and after finalization. See the [test results](/internals/testing/).
 
 ## Maintenance mode
 
@@ -180,12 +184,12 @@ vayu cluster recover --dead 2,3             # asks before anything can lose reco
 
 ### A majority of the voters is lost
 
-For example 2 of 3. The survivors can no longer agree on anything. On the survivor with the most
-recent metadata (the command prints its last log id):
+If two of three voters fail, the survivors lose quorum. Use the survivor with the most recent
+metadata. The command prints its last log ID. Replace `./data` with that node's data directory.
 
 ```sh
 # stop node 1, then:
-vayu cluster force-quorum --data-dir /var/lib/vayu --node-id 1 --voters 1
+vayu cluster force-quorum --data-dir ./data --node-id 1 --voters 1
 # start node 1 as before; it becomes the controller
 vayu cluster recover --dead 2,3
 # add new nodes with --join and vayu cluster add-node
