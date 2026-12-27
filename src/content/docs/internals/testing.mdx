@@ -21,6 +21,7 @@ compatibility suite. The upgrade tests covered both 0.6.0 and 0.7.0 as starting 
 |---|---|---|
 | `tests/upgrade.sh` | Upgrade 0.7.0 → 0.8.0 under load. Test rollback before and after finalization. | 158,678 read, every acknowledged record read, 0 lost, 0 duplicated |
 | `tests/tiered-storage.sh` | Copy segments to S3 (MinIO) on 3 nodes. Kill the leader twice with `kill -9` during uploads, then restart a node. | 156,594 acknowledged, all read back unchanged from offset 0, 0 lost, 0 duplicated |
+| `tests/tiered-storage.sh` with `S3_BUCKET` | The same test against a real AWS S3 bucket from an EC2 instance role (0.8.1). | 159,536 acknowledged, all read back unchanged from S3 after 2 leader kills and a restart; 57 segments copied and expired, 0 errors |
 | `tests/commit-storm.sh` | 4 consumers commit after every poll on 100 partitions. Kill the group coordinator with `kill -9`. | 202,686 commits, 0 timeouts. Committed offsets never went backwards. All 100 partitions matched. |
 | `tests/streams-groups.sh` | Run Kafka Streams with `group.protocol=streams` and exactly-once processing on 1 and 3 nodes. Test kills and scaling. | Pass |
 | `tests/listeners.sh` | Use 3 named listeners per node with different host names, including one SASL listener. | Clients see only their own listener's addresses. |

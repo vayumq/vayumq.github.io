@@ -19,11 +19,11 @@ Start a VayuMQ broker on Linux or macOS. Write a few records and read them back 
     vayu version
     ```
     The script downloads the latest Linux or macOS binary and checks its SHA-256.
-    Set `VAYU_VERSION=v0.8.0` to pin the release or `PREFIX` to choose an install location.
+    Set `VAYU_VERSION=v0.8.1` to pin the release or `PREFIX` to choose an install location.
     </TabItem>
     <TabItem label="Docker">
     ```sh
-    docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data ghcr.io/vayumq/vayumq:v0.8.0
+    docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data ghcr.io/vayumq/vayumq:v0.8.1
     ```
     Docker starts the broker, so skip step 2. Data lives in the `/data` volume. If you map the port to another one (`-p 9393:9092`), add
     `-e VAYUMQ_ADVERTISED_PORT=9393` so clients are told the right port.
@@ -41,7 +41,7 @@ Start a VayuMQ broker on Linux or macOS. Write a few records and read them back 
 
     <Aside type="note" title="Need Kerberos (GSSAPI)?">
     Use the `vayu-<target>-kerberos.tar.gz` Linux archives or the
-    `ghcr.io/vayumq/vayumq:v0.8.0-kerberos` image. See [Kerberos](/guides/security/#kerberos-gssapi).
+    `ghcr.io/vayumq/vayumq:v0.8.1-kerberos` image. See [Kerberos](/guides/security/#kerberos-gssapi).
     </Aside>
 
 2. **Start the broker.** It listens for Kafka clients on `0.0.0.0:9092` and keeps its data in `./data`.
@@ -51,7 +51,7 @@ Start a VayuMQ broker on Linux or macOS. Write a few records and read them back 
     ```
 
     ```text
-       VayuMQ 0.8.0 · Kafka-compatible streaming
+       VayuMQ 0.8.1 · Kafka-compatible streaming
 
        Kafka API   0.0.0.0:9092
        Data dir    ./data
