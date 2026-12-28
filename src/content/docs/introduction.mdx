@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: What VayuMQ is, what it is for, and what state it is in at 0.8.1.
+description: What VayuMQ is, what it is for, and what state it is in at 0.9.0.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -23,7 +23,8 @@ broker with `bootstrap.servers`.
 - **Stream processing.** With [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071),
   the broker assigns tasks and creates internal topics for Kafka Streams 4.x apps.
 - **Log, metrics and clickstream pipelines.** Keep recent events on disk and replay older ones
-  from S3 with [tiered storage](/guides/tiered-storage/).
+  from S3 with [tiered storage](/guides/tiered-storage/), or keep the whole topic in S3 with
+  [S3 topics](/guides/s3-topics/) when cost matters more than write latency.
 - **Payments and ledgers.** Events that must not be lost: writes are on disk before they are
   acknowledged, and every release is tested with crashes and network faults.
 - **IoT and telemetry ingestion.** Many producers, many partitions, consumers at their own pace.
@@ -61,11 +62,12 @@ programs, so the broker stays one focused process. `vayu console`, `vayu start -
 
 ## Current status
 
-<Aside type="note" title="0.8.1 is ready for production pilots">
-All 44 cluster test scripts passed. Tests covered upgrades from 0.6.0 and 0.7.0 with rollback.
+<Aside type="note" title="0.9.0 is ready for production pilots">
+In the 0.8 release all 44 cluster test scripts passed. Tests covered upgrades from 0.6.0 and 0.7.0 with rollback.
 In the tiered storage test, consumers read back all 156,594 acknowledged records unchanged
 after two leader failures during uploads and a restart. See the [test results](/internals/testing/)
-and [known gaps](/guides/kafka-compatibility/#known-gaps).
+and [known gaps](/guides/kafka-compatibility/#known-gaps). 0.9.0 adds [S3 topics](/guides/s3-topics/),
+checked with `tests/s3-topics.sh`, and [Terraform](/guides/terraform/) support, checked with `tests/terraform.sh`.
 </Aside>
 
 ## Next steps

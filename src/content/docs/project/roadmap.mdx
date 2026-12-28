@@ -17,7 +17,8 @@ The [changelog](https://github.com/vayumq/vayumq/blob/main/CHANGELOG.md) lists t
 | **0.5** | Schema Registry, HTTP Proxy, maintenance mode, recovery from lost nodes, decommission cancellation and SSL principal mapping |
 | **0.6** | Zero-copy fetch, topic compression and flush settings, and the admin API. VayuMQ Console, VayuMQ Connect and `vayu mcp` moved out of the broker. |
 | **0.7** | Broker-only nodes, several disks per broker, eligible leader replicas, Kerberos, delegation tokens, new quotas, an optional node journal and SASL login for librdkafka clients |
-| **0.8.0** (current) | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) (KIP-1071), [tiered storage](/guides/tiered-storage/) (KIP-405) and [named listeners](/guides/cluster/#named-listeners) |
+| **0.8.0** | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) (KIP-1071), [tiered storage](/guides/tiered-storage/) (KIP-405) and [named listeners](/guides/cluster/#named-listeners) |
+| **0.9.0** (current) | [S3 topics](/guides/s3-topics/) (KIP-1150), [Terraform](/guides/terraform/) support, an automatic `min.insync.replicas` default and several bootstrap addresses for `vayu -b` |
 
 0.8.0 also fixes connections from Java clients older than 3.9, offset commit timeouts under
 load and incorrect broker ports on additional listeners. See the

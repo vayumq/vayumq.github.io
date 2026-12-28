@@ -1,10 +1,21 @@
 ---
 title: Apache Kafka® compatibility
-description: Check client versions, supported APIs and remaining gaps before migrating to VayuMQ 0.8.0.
+description: Check client versions, supported APIs and remaining gaps before migrating to VayuMQ 0.9.0.
 ---
 
 Check your Apache Kafka® clients and tools before migrating to VayuMQ. VayuMQ targets
 Kafka 4.x clients. Use `ApiVersions` to check which API versions the broker offers.
+
+## Support in 0.9.0
+
+- **[S3 topics](/guides/s3-topics/) (KIP-1150, diskless topics)** keep a topic's records in
+  the object store with `--config vayu.storage=s3`. They need metadata level 12 and a cluster
+  with `--remote-storage-bucket`. Transactions are not supported on them yet.
+- **[Terraform](/guides/terraform/)** with the Mongey/kafka provider, or OpenTofu, manages
+  topics, ACLs, quotas and SCRAM users with no drift between plans.
+- **`min.insync.replicas`** is now a cluster default (`DEFAULT_CONFIG`), not a stored topic
+  override. Tools that replace a topic's configs no longer remove it. See
+  [min.insync.replicas](/guides/cluster/#mininsyncreplicas).
 
 ## Support in 0.8.0
 

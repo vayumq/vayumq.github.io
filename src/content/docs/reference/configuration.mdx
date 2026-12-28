@@ -1,11 +1,11 @@
 ---
 title: Configuration
-description: Every vayu start flag and environment variable in 0.8.0, the client connection flags, and the topic configs VayuMQ accepts.
+description: Every vayu start flag and environment variable in 0.9.0, the client connection flags, and the topic configs VayuMQ accepts.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Use this page to configure a VayuMQ 0.8.0 broker, connect an Apache Kafka® client or set
+Use this page to configure a VayuMQ 0.9.0 broker, connect an Apache Kafka® client or set
 topic retention. Set broker options with `vayu start` flags or their environment variables.
 Run `vayu start --help` to see the full list.
 
@@ -32,12 +32,12 @@ See [named listeners](/guides/cluster/#named-listeners) for a Kubernetes example
 ### Tiered storage
 
 Configure the same bucket on every broker. Then enable [tiered storage](/guides/tiered-storage/)
-in the [topic configs](#topic-configs). Credentials come from the AWS environment, web
+or [S3 topics](/guides/s3-topics/) in the [topic configs](#topic-configs). Credentials come from the AWS environment, web
 identity, an ECS task role or the EC2 instance role.
 
 | Flag | Env | Default | What it does |
 |---|---|---|---|
-| `--remote-storage-bucket` | `VAYUMQ_REMOTE_STORAGE_BUCKET` | unset (off) | S3 or S3-compatible bucket for closed segments |
+| `--remote-storage-bucket` | `VAYUMQ_REMOTE_STORAGE_BUCKET` | unset (off) | S3 or S3-compatible bucket for closed segments and S3 topics |
 | `--remote-storage-prefix` | `VAYUMQ_REMOTE_STORAGE_PREFIX` | `""` | Key prefix for every object |
 | `--remote-storage-region` | `VAYUMQ_REMOTE_STORAGE_REGION` | `AWS_REGION`, then `us-east-1` | Bucket region |
 | `--remote-storage-endpoint` | `VAYUMQ_REMOTE_STORAGE_ENDPOINT` | unset | S3-compatible endpoint such as `http://localhost:9000` for MinIO |
@@ -116,7 +116,7 @@ All are off by default and follow the same login rules: HTTPS with `--ssl-cert` 
 | `--join` | `VAYUMQ_JOIN` | off | Join a running cluster instead of forming one; then run `vayu cluster add-node` |
 | `--broker-rack` | `VAYUMQ_BROKER_RACK` |  | This node's rack or zone (Kafka `broker.rack`) |
 | `--replica-selector` | `VAYUMQ_REPLICA_SELECTOR` | `leader` | `rack-aware` lets consumers with `client.rack` read from a replica in their rack (KIP-392) |
-| `--auto-repair-after-secs` | `VAYUMQ_AUTO_REPAIR_AFTER_SECS` | 0 (off) | Replace a broker that has been down this long in every partition it holds |
+| `--auto-repair-after-secs` | `VAYUMQ_AUTO_REPAIR_AFTER_SECS` | 0 (off) | Replace a broker that has been down this long in every partition it holds. The admin API's `/v1/overview` shows it as `auto_repair_after_secs` |
 | `--auto-leader-rebalance-enable` | `VAYUMQ_AUTO_LEADER_REBALANCE_ENABLE` | `true` | Move leadership back to preferred replicas |
 | `--leader-imbalance-check-interval-seconds` | `VAYUMQ_LEADER_IMBALANCE_CHECK_INTERVAL_SECONDS` | 300 | How often leader balance is checked |
 | `--leader-imbalance-per-broker-percentage` | `VAYUMQ_LEADER_IMBALANCE_PER_BROKER_PERCENTAGE` | 10 | Rebalance a broker above this percentage of misplaced leaders |
@@ -175,7 +175,7 @@ takes the same connection flags. Flags win over environment variables.
 
 | Flag | Env | What it does |
 |---|---|---|
-| `-b`, `--bootstrap` (alias `--bootstrap-server`) | `VAYU_BOOTSTRAP` | Broker to connect to, default `localhost:9092` |
+| `-b`, `--bootstrap` (alias `--bootstrap-server`) | `VAYU_BOOTSTRAP` | Broker to connect to, default `localhost:9092`. Several addresses separated by commas: the first that answers is used. |
 | `--tls` | `VAYU_TLS` | Connect with TLS |
 | `--ca <PEM>` | `VAYU_CA` | CA to verify the broker with; implies `--tls` (default: the public web CAs) |
 | `--cert <PEM>`, `--key <PEM>` | `VAYU_CERT`, `VAYU_KEY` | Client certificate and key for mTLS |
@@ -195,12 +195,13 @@ at creation (`vayu topic create --config`, `kafka-topics.sh --config`) or later
 | `retention.ms` | `604800000` (7 days) | ≥ −1; `-1` = no time limit |
 | `retention.bytes` | `-1` (no limit) | any number; per partition |
 | `remote.storage.enable` | `false` | `true` copies closed segments to the bucket. Once enabled, it cannot be disabled. |
+| `vayu.storage` | `local` | `s3` keeps records in the object store ([S3 topics](/guides/s3-topics/)). Set only at creation. |
 | `local.retention.ms` | `-2` | Local retention in milliseconds. `-2` inherits `retention.ms`. |
 | `local.retention.bytes` | `-2` | Local bytes per partition. `-2` inherits `retention.bytes`. |
 | `segment.bytes` | `1073741824` (1 GiB) | 1 MiB to 2³¹−1 |
 | `segment.ms` | `604800000` (7 days) | ≥ 1 |
 | `max.message.bytes` | `1048588` | largest record batch accepted |
-| `min.insync.replicas` | `1` (clusters create replicated topics with 2) | in-sync replicas an `acks=all` write needs |
+| `min.insync.replicas` | `2` with 2 or more replicas in place, else `1` ([details](/guides/cluster/#mininsyncreplicas)) | in-sync replicas an `acks=all` write needs |
 | `flush.messages` | `1` (fsync before every ack) | above 1: acknowledge before fsync, fsync after this many records or `flush.ms` |
 | `flush.ms` | `100` | longest an acknowledged record waits for fsync when `flush.messages` is above 1 |
 | `compression.type` | `producer` | `producer` keeps the client's codec; `none`, `gzip`, `snappy`, `lz4`, `zstd` recompress |

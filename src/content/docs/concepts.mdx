@@ -57,9 +57,10 @@ the leader and write the same bytes to their own disk. The replicas that are cau
   Consumers never see records above it, so nothing they read can disappear after a crash.
 - **`acks=all`** (the default in modern clients) answers once the high watermark covers the
   batch. **`acks=1`** answers once the leader has it on disk. **`acks=0`** sends no answer.
-- **`min.insync.replicas`** is how many in-sync replicas a write needs. Clusters create topics
-  with 2, so with 3 replicas you can lose one node and keep writing, and with two lost, writes
-  fail instead of being acknowledged by a single copy.
+- **`min.insync.replicas`** is how many in-sync replicas a write needs. Unless a topic sets it,
+  it is 2 for topics with 2 or more replicas, otherwise 1. So with 3 replicas you can lose one
+  node and keep writing, and with two lost, writes fail instead of being acknowledged by a
+  single copy. See [min.insync.replicas](/guides/cluster/#mininsyncreplicas).
 - By default VayuMQ fsyncs before it acknowledges, on the leader and on every follower. Topics
   can opt in to acknowledging before fsync with `flush.messages` (see
   [topic configs](/reference/configuration/#topic-configs)).

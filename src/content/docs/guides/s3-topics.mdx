@@ -1,0 +1,132 @@
+---
+title: S3 topics
+description: Keep a topic's records in S3 instead of on broker disks. Lower cost and no cross-zone replication, in exchange for higher write latency.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An S3 topic keeps its records in S3 or an S3-compatible store (MinIO, Ceph, R2), not on broker
+disks. Brokers do not replicate it between themselves: the object store keeps it durable. This
+is the "diskless topics" idea of Apache Kafka® KIP-1150. You choose it per topic with
+`--config vayu.storage=s3`. Other topics keep the local-disk path.
+
+<Aside type="caution" title="S3 topics trade latency for cost">
+A write to an S3 topic waits for an object upload and a metadata commit. In our test the
+confirm took about 268 ms at p50. A normal topic on the same cluster took about 2 ms.
+</Aside>
+
+## When to use them
+
+Use an S3 topic when cost matters more than write latency:
+
+- **No cross-zone replication traffic.** Brokers do not copy records to each other. Consumers
+  with `client.rack` read from a broker in their own zone.
+- **No large disks.** Brokers hold no partition data for S3 topics.
+- **Fast scaling.** A broker joins or leaves in seconds, because it has nothing to copy.
+
+Logs, clickstreams and metrics that tolerate a few hundred milliseconds of delay fit well. Keep
+normal topics for anything that needs a fast acknowledgement.
+
+## Turn them on
+
+S3 topics need a cluster. A single node refuses them.
+
+1. [Upgrade every node](/guides/operations/#rolling-upgrades-and-rollback) to 0.9.0 and wait
+   for metadata level 12 to be finalized.
+2. Start every broker with the same bucket. The flags are the
+   [tiered storage](/guides/tiered-storage/#configure-the-brokers) flags, and credentials come
+   from the same AWS credential chain.
+
+    ```sh
+    vayu start --node-id 1 --peers $P --data-dir ./data \
+      --remote-storage-bucket my-bucket \
+      --remote-storage-prefix vayu/prod \
+      --remote-storage-region eu-west-1
+    ```
+
+    For MinIO or another S3-compatible store, add `--remote-storage-endpoint http://minio:9000`.
+
+3. Create the topic with `vayu.storage=s3`:
+
+    ```sh
+    kafka-topics.sh --bootstrap-server localhost:9092 --create --topic clicks \
+      --partitions 12 --config vayu.storage=s3
+    ```
+
+Producers and consumers need no changes.
+
+| Topic config | Default | What it controls |
+|---|---|---|
+| `vayu.storage` | `local` | `s3` keeps records in the object store. Set it only when you create the topic. |
+| `retention.ms`, `retention.bytes` | as for any topic | Applied to whole stored chunks. |
+| `compression.type`, `message.timestamp.type`, `max.message.bytes` | as for any topic | Same as a normal topic. |
+
+VayuMQ refuses `vayu.storage=s3` on a single node, without `--remote-storage-bucket`, before
+metadata level 12, with `cleanup.policy=compact` or with `remote.storage.enable=true`. You
+cannot change `vayu.storage` after creation. Replication factor, reassignment and leader
+elections do not apply, because an S3 topic has no replicas.
+
+## How writes and reads work
+
+- **Write.** Any broker takes produce for any partition. Each broker collects batches from all
+  its S3 partitions for up to 250 ms or 8 MiB, then uploads them as one object. That is one PUT
+  per broker per interval, however many partitions there are.
+- **Commit.** A Raft command then lists the batches in the object. Applying it assigns each
+  batch its offsets and checks idempotent producer sequences. A duplicate gets its original
+  offsets back.
+- **Acknowledge.** The broker answers the produce only after the upload succeeded and the commit
+  was applied. This holds for `acks=0`, `1` and `all`. A failed upload or commit returns a
+  retriable error.
+- **Read.** Any broker serves any partition. It fetches the object once and keeps it in a
+  256 MiB memory cache, so one GET serves every partition in that object.
+- **Merging.** Small objects would make the index large and reads slow. Every 10 seconds a
+  broker merges a partition's entries older than 30 seconds into one object of up to 64 MiB.
+  Old objects are deleted 2 minutes after nothing points to them.
+- **Cleanup.** A broker that crashes between upload and commit leaves an object no entry names.
+  The controller deletes such objects after 10 minutes.
+
+Offsets come only from the Raft log, so two brokers can never hand out the same offset. A broker
+cut off from the Raft majority can upload but never commit, and nothing it uploads is
+acknowledged.
+
+## Latency and cost
+
+Measured with `tests/s3-topics.sh` on one machine, with MinIO in Docker. The PUT there is fast
+and local.
+
+| Topic | Produce `acks=all`, one record at a time |
+|---|---|
+| S3 topic | p50 268 ms, p99 284 ms, max 371 ms |
+| Normal topic, replication factor 3 | p50 2 ms, p99 13 ms |
+
+On AWS S3, expect a produce p50 of about 300 to 500 ms and a p99 up to about 1 s: the 250 ms
+wait, then the PUT, then the Raft commit. Consumers see a record once it is committed, so
+end-to-end latency is in the same range.
+
+Each busy broker makes about one PUT per 250 ms while it receives writes. That is about
+10 million PUTs a month, roughly $50 at S3 Standard prices. GETs add one per object per broker
+that reads it, plus merge traffic. There is no cross-zone replication traffic.
+
+The same test ran a 3-node cluster at 3,000 records/s while two brokers were killed with
+`kill -9` in turn and a fourth was added and removed. All 130,237 acknowledged records were
+read back once and in order.
+
+Watch object store use on the [admin port](/guides/operations/#monitoring) with
+`vayu_s3_requests_total` and `vayu_s3_bytes_total`.
+
+## Limits
+
+- **No transactions.** A transactional produce to an S3 topic gets `INVALID_RECORD`. Idempotent
+  producers work.
+- No compaction, no share groups, no scheduled delivery into an S3 topic and no tiered storage
+  on top.
+- Cluster mode only, with one object store for the cluster.
+- One upload and commit in flight per broker, about 8 MiB per round trip. Add brokers for more
+  throughput.
+- The index lives in the Raft metadata. Merging keeps it small, but a cluster that stores very
+  many terabytes in S3 topics would outgrow it.
+- Producers go to the broker that Metadata names for the partition, not to one in their own
+  zone. Consumers do pick one in their zone.
+- The read cache is first in, first out. Two fetches of the same uncached object at once make
+  two GETs.
+- Producer state expires after 24 hours idle.

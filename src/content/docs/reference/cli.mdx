@@ -1,14 +1,21 @@
 ---
 title: CLI reference
-description: Every vayu subcommand and flag in 0.8.0, from vayu --help.
+description: Every vayu subcommand and flag in 0.9.0, from vayu --help.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Use `vayu` 0.8.0 to run the broker and manage topics, records and clusters from the command
+Use `vayu` 0.9.0 to run the broker and manage topics, records and clusters from the command
 line. The broker speaks the Apache Kafka® protocol. Client commands share the
 [connection flags](/reference/configuration/#client-commands) (`-b`, `--tls`, `--ca`, `--cert`,
 `--key`, `--sasl-mechanism`, `--username`, `--password`) and their `VAYU_*` environment variables.
+
+`-b` takes one address or several separated by commas, as in Kafka's tools. The first that
+answers is used:
+
+```sh
+vayu topic list -b host1:9092,host2:9092,host3:9092
+```
 
 ```text
 Usage: vayu [OPTIONS] <COMMAND>
@@ -42,7 +49,8 @@ vayu start --listen 0.0.0.0:9092 --data-dir ./data --admin
 ### Broker options in 0.8.0
 
 Use these options for [named listeners](/guides/cluster/#named-listeners),
-[tiered storage](/guides/tiered-storage/) and
+[tiered storage](/guides/tiered-storage/),
+[S3 topics](/guides/s3-topics/) (0.9.0, same `--remote-storage-*` flags) and
 [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071).
 
 | Option | Purpose |

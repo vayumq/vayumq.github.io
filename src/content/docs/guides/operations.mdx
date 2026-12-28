@@ -54,6 +54,7 @@ the new binary.
 | 9 | 0.7 | Broker-only nodes, eligible leader replicas, delegation tokens, request and controller mutation quotas, offline replicas on failed disks |
 | 10 | 0.8 | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) |
 | 11 | 0.8 | [Tiered storage](/guides/tiered-storage/) |
+| 12 | 0.9 | [S3 topics](/guides/s3-topics/) |
 
 [Named listeners](/guides/cluster/#named-listeners) need no new metadata level.
 
@@ -84,6 +85,8 @@ replication factor without anyone running `kafka-reassign-partitions.sh`.
 
 - Off by default (`0`). Pick a timeout longer than any planned restart or OS patch takes.
 - If the node comes back later, it is no longer a replica of those partitions and drops their data.
+- The admin port's `/v1/overview` shows the setting as `auto_repair_after_secs`: `0` when off,
+  `null` on a single broker.
 - `tests/auto-repair.sh`: with a 10 s timeout, a dead node's partitions had full replicas again
   20 s after the kill, with 0 acknowledged records lost.
 
@@ -148,7 +151,8 @@ vayu start --admin 0.0.0.0:9644 --ssl-cert node.pem --ssl-key node.key ...
   DESCRIBE on the cluster.
 - Watch at least: `vayu_under_replicated_partitions`, `vayu_offline_partitions`,
   `vayu_disk_free_bytes`, `vayu_produce_latency_seconds`, `vayu_isr_shrinks_total`,
-  `vayu_quota_throttled_total`. The active controller reports partition health; each broker
+  `vayu_quota_throttled_total`. With [S3 topics](/guides/s3-topics/), also
+  `vayu_s3_requests_total` and `vayu_s3_bytes_total`. The active controller reports partition health; each broker
   reports its own traffic and the lag of the groups it coordinates.
 
 A Grafana dashboard ships in the main repository under `deploy/grafana/`.
