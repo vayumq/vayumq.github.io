@@ -8,7 +8,7 @@ export async function GET() {
 
 > VayuMQ is an open-source (AGPL-3.0) Apache Kafka®-compatible data streaming platform in one Rust binary. Kafka clients, Kafka Streams and Kafka Connect work unchanged. Every acknowledged write is fsynced before the ack.
 
-Every page as plain text in one file: ${'https://vayumq.github.io'}/llms-full.txt. Product site: https://vayumq.com (also has https://vayumq.com/llms.txt). Source: https://github.com/vayumq/vayumq
+Every page as plain text in one file: ${'https://docs.vayumq.com'}/llms-full.txt. Product site: https://vayumq.com (also has https://vayumq.com/llms.txt). Source: https://github.com/vayumq/vayumq
 
 ## Pages
 

@@ -3,7 +3,7 @@
 // llms.txt (https://llmstxt.org): the docs as plain text for AI tools, built from the same pages.
 import { getCollection } from 'astro:content';
 
-const SITE = 'https://vayumq.github.io';
+const SITE = 'https://docs.vayumq.com';
 const order = ['introduction', 'quickstart', 'concepts', 'guides/', 'reference/', 'internals/', 'project/'];
 const rank = (id: string) => { const i = order.findIndex((p) => id === p || id.startsWith(p)); return i < 0 ? 99 : i; };
 

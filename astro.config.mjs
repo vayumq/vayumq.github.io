@@ -5,7 +5,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
 export default defineConfig({
-  site: 'https://vayumq.github.io',
+  site: 'https://docs.vayumq.com',
   integrations: [
     starlight({
       title: 'VayuMQ',
