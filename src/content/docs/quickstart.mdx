@@ -25,7 +25,7 @@ Start a VayuMQ broker on Linux or macOS. Write a few records and read them back 
     ```sh
     docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data cr.vayumq.com/vayumq:v0.9.0
     ```
-    The same image is also at `ghcr.io/vayumq/vayumq`. Docker starts the broker, so skip step 2. Data lives in the `/data` volume. If you map the port to another one (`-p 9393:9092`), add
+    Docker starts the broker, so skip step 2. Data lives in the `/data` volume. If you map the port to another one (`-p 9393:9092`), add
     `-e VAYUMQ_ADVERTISED_PORT=9393` so clients are told the right port.
     </TabItem>
     <TabItem label="Kubernetes">
