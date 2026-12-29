@@ -165,8 +165,11 @@ error codes: one v2 record batch per partition, CRC, timestamps against `message
 - **Cluster roles:** a new cluster's `--peers` are all voters; broker-only nodes are added later.
   There is no controller-only role. An existing single-node data dir cannot be turned into a
   cluster: start the cluster on empty data dirs.
+- **Operations:** heartbeat (500 ms), broker session timeout (5 s) and replica lag (10 s) are
+  fixed. A move between data dirs that a restart interrupts must be run again (Kafka resumes it).
+  The leader rebalancer balances partition counts, not load.
 
 Full lists live next to each design:
-[replication](https://github.com/vayumq/vayumq/blob/main/docs/replication.md#not-done-yet-honest-list),
+[replication](https://github.com/vayumq/vayumq/blob/main/docs/replication.md#operating-notes),
 [consumer groups](https://github.com/vayumq/vayumq/blob/main/docs/consumer-groups.md#limits),
 [transactions](/guides/transactions/#limits) and [share groups](/guides/share-groups/#limits).
