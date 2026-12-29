@@ -212,7 +212,7 @@ clients log in with keytabs or tickets.
 1. **Get a Kerberos build.** Kerberos is not in the standard binary or image. Use one of:
     - the `vayu-<target>-kerberos.tar.gz` Linux archives on each release (x86_64 and aarch64).
       They need MIT krb5's library: `apt install libgssapi-krb5-2` or `dnf install krb5-libs`;
-    - the image `ghcr.io/vayumq/vayumq:v0.9.0-kerberos`.
+    - the image `cr.vayumq.com/vayumq:v0.9.0-kerberos`.
     - your own build: `cargo build --release --features gssapi` (needs `libkrb5-dev` and libclang).
 
 2. **Create the broker's principal and keytab** in your KDC, one per broker:
@@ -234,7 +234,7 @@ clients log in with keytabs or tickets.
     ```sh
     docker run -d -p 9093:9093 -v vayu-data:/data \
       -v /etc/krb5.conf:/etc/krb5.conf:ro -v /etc/vayumq:/etc/vayumq:ro \
-      ghcr.io/vayumq/vayumq:kerberos start --listen SASL_SSL://0.0.0.0:9093 ...
+      cr.vayumq.com/vayumq:kerberos start --listen SASL_SSL://0.0.0.0:9093 ...
     ```
 
 4. **Configure clients** with `security.protocol=SASL_SSL`, `sasl.mechanism=GSSAPI` and
