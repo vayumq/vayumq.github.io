@@ -1,0 +1,116 @@
+---
+title: Install VayuMQ Enterprise
+description: Install the Enterprise broker on Linux, Docker or Kubernetes, add the licence, move from Community, and upgrade.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+The downloads and the licence are in the [customer portal](https://portal.vayumq.com), under
+**Install** and **Licence**. Packages are for Linux on Intel/AMD (`x86_64`) and ARM (`aarch64`),
+and run on RHEL 9, Ubuntu 20.04 and later, and Debian 11 and later. Each package has a `.sha256`
+next to it.
+
+## Linux
+
+<Steps>
+
+1. Check and unpack the package:
+
+   ```sh
+   sha256sum -c vayu-enterprise-VERSION-linux-x86_64.tar.gz.sha256
+   tar xzf vayu-enterprise-VERSION-linux-x86_64.tar.gz
+   cd vayu-enterprise-VERSION-linux-x86_64
+   ```
+
+2. Install it. This needs no network; `PREFIX=...` installs somewhere other than `/usr/local/bin`:
+
+   ```sh
+   sudo ./install.sh
+   ```
+
+3. Add the licence on every broker, either the file from the portal or the short key:
+
+   ```sh
+   vayu-enterprise licence install vayumq.licence --data-dir /var/lib/vayumq
+   vayu-enterprise licence activate VAYU-XXXXX-... --data-dir /var/lib/vayumq   # online, once
+   ```
+
+4. Start the broker. `vayu-enterprise` takes every flag `vayu` takes (see the
+   [CLI reference](/reference/cli/) and the [cluster guide](/guides/cluster/)):
+
+   ```sh
+   vayu-enterprise start --data-dir /var/lib/vayumq
+   ```
+
+5. Check the licence and each feature:
+
+   ```sh
+   vayu-enterprise licence status --data-dir /var/lib/vayumq
+   vayu-enterprise features --data-dir /var/lib/vayumq
+   ```
+
+</Steps>
+
+| Flag | Variable | |
+|---|---|---|
+| `--licence-file FILE` | `VAYU_LICENCE_FILE` | default `<data dir>/vayumq.licence` |
+| `--encryption-key-file FILE` | `VAYU_ENCRYPTION_KEY_FILE` | needed for [encrypted topics](/enterprise/broker/#encryption-at-rest) |
+
+**Without internet:** download the package, its `.sha256` and the licence file on another machine,
+carry them over, and use `licence install` with the file. A renewed licence goes the same way.
+
+## Docker
+
+The package also holds the broker as an image:
+
+```sh
+docker load -i image.tar.gz
+docker run -d --name vayumq -p 9092:9092 -v vayu-data:/data cr.vayumq.com/enterprise:latest
+docker run --rm -v vayu-data:/data cr.vayumq.com/enterprise licence activate VAYU-XXXXX-... --data-dir /data
+```
+
+Data and the licence live in `/data`. Set `VAYUMQ_ADVERTISED_HOST` to the address clients use.
+
+## Kubernetes
+
+Load the image into your own registry and install the
+[Helm chart](https://github.com/vayumq/helm-charts) with it:
+
+```sh
+docker load -i image.tar.gz
+docker tag cr.vayumq.com/enterprise:latest REGISTRY/vayumq-enterprise:VERSION
+docker push REGISTRY/vayumq-enterprise:VERSION
+git clone https://github.com/vayumq/helm-charts
+helm install vayumq ./helm-charts/vayumq --set replicas=3 \
+  --set image.repository=REGISTRY/vayumq-enterprise --set-string image.tag=VERSION --wait
+```
+
+Then add the licence in each pod, for example
+`kubectl exec vayumq-0 -- vayu-enterprise licence activate VAYU-XXXXX-... --data-dir /data`.
+
+## From Community
+
+Every broker of a cluster runs the same program. Moving to Enterprise is a rolling restart onto
+`vayu-enterprise` on the same data, one broker at a time, as in a
+[rolling upgrade](/guides/operations/#rolling-upgrades-and-rollback): stop the broker with SIGTERM,
+start `vayu-enterprise` with the same flags, and wait until it is back in every ISR before the next.
+
+<Aside type="caution" title="Encrypted topics stay Enterprise">
+Once a topic is encrypted, `vayu` (Community) refuses to start on that data, since it can't read it.
+</Aside>
+
+## Upgrades
+
+Enterprise upgrades work like [Community upgrades](/guides/operations/#rolling-upgrades-and-rollback):
+install the new package next to the old one and restart the brokers one at a time. You can go back
+until every broker runs the new version and the cluster finalizes the new metadata level. Each
+Enterprise release is tested with a rolling upgrade from the one before, under load, with rollback
+before and after finalization.
+
+| Enterprise | Engine | Notes |
+|---|---|---|
+| 0.9.4 | Community 0.9.2 | Fixes data loss after a whole-cluster crash (metadata level 15). Upgrade from 0.9.3: 144,379 records acknowledged during the upgrade and rollbacks, 0 lost |
+| 0.9.3 | Community 0.9.1 | Clusters with thousands of partitions recover in seconds after a crash (metadata level 14) |
+
+Keep the licence files and, for encrypted topics, the [key file](/enterprise/broker/#encryption-at-rest)
+in your backups.

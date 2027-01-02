@@ -1,0 +1,185 @@
+---
+title: Enterprise console
+description: Install the VayuMQ Enterprise console, sign in with your company login, give roles, and use approvals, private data, the activity log, alerts, balancing, cluster copy and AI agents.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The Enterprise console is the [VayuMQ Console](/guides/console/) with what teams need to share one
+console safely. It works with VayuMQ and other Apache Kafka®-compatible clusters. The package is in
+the [customer portal](https://portal.vayumq.com) under **Install**.
+
+## Install
+
+**Linux:**
+
+```sh
+sha256sum -c vayu-console-enterprise-VERSION-linux-x86_64.tar.gz.sha256
+tar xzf vayu-console-enterprise-VERSION-linux-x86_64.tar.gz && cd vayu-console-enterprise-VERSION-linux-x86_64
+sudo ./install.sh
+```
+
+Open http://127.0.0.1:9080 and paste the licence on the **Licence** page, or type the short key
+(`VAYU-…`): then the console asks the portal for the licence, once. On a server without a screen,
+run `ssh -L 9080:127.0.0.1:9080 YOUR-SERVER` on your computer first.
+
+Put your clusters in `/etc/vayu-console/console.toml` and other settings in
+`/etc/vayu-console/console.env`, then `sudo systemctl restart vayu-console`. To update, run
+`install.sh` of the new package; to go back, run `install.sh` of the old one. Back up
+`/etc/vayu-console` and `/var/lib/vayu-console`.
+
+**Docker:**
+
+```sh
+docker load < image.tar.gz
+docker run -d --name vayu-console -p 127.0.0.1:9080:9080 -v vayu-console:/data \
+  -v ./console.toml:/etc/vayu-console/console.toml:ro -v ./tls:/tls:ro \
+  -e VAYU_CONSOLE_CONFIG=/etc/vayu-console/console.toml \
+  -e VAYU_CONSOLE_TLS_CERT=/tls/tls.crt -e VAYU_CONSOLE_TLS_KEY=/tls/tls.key cr.vayumq.com/console-enterprise
+```
+
+In a container it needs a certificate and a login (`sasl`) on every cluster, because other machines
+can reach it. It runs as user 65532, who must be able to read `tls.key`.
+
+**Kubernetes:** put the image in your own registry, then use the Helm chart in the package:
+
+```sh
+helm install console ./helm -f helm/enterprise.yaml --set image.repository=REGISTRY/console-enterprise \
+  --set tls.secretName=console-tls
+```
+
+Keep one copy running: the licence, activity and roles are on its disk.
+
+**Without internet:** installing fetches nothing, and the console never calls us. Carry the package,
+its `.sha256` and the licence file over, and add the file on the Licence page. The console only talks
+to what you set up: your brokers, Schema Registry, Kafka Connect, login service, mail and chat.
+
+**From the free console:** stop the old one and start this one with the same settings. Your brokers
+are not touched.
+
+## Company login and roles
+
+Start the console with `--sso sso.toml`. It works with any OpenID Connect login service: Keycloak,
+Okta, Microsoft Entra ID, Google and others. In your login service, register a web application with
+the redirect address `https://CONSOLE-ADDRESS/api/sso/callback`.
+
+```toml
+issuer = "https://login.acme.com/realms/acme"
+client_id = "vayumq-console"
+client_secret_file = "/run/secrets/console-client-secret"   # or client_secret_env = "NAME"
+url = "https://console.acme.com"                            # the address people use
+name = "Acme"                                               # the button says "Sign in with Acme"
+
+# The account the console uses on each cluster.
+[[cluster]]
+name = "prod"
+username = "console"
+password_file = "/run/secrets/console-prod"
+
+[[access]]
+role = "admin"
+who = ["group:kafka-admins"]
+
+[[access]]
+role = "editor"
+who = ["group:payments"]
+clusters = ["dev"]
+
+[[access]]
+role = "viewer"
+who = ["asha@acme.com"]
+```
+
+| Role | Can |
+|---|---|
+| viewer | see everything, including messages; change nothing |
+| editor | also change topics, messages, consumer groups and schemas |
+| admin | also users, ACLs, the licence, alerts, and who has access |
+
+`who` is `group:NAME`, a verified email, or `everyone` who can sign in to the application. Someone in
+several rules gets the strongest role; someone in none can't enter. Give a cluster `sasl` and no
+username in the console config, so people can still log in with a cluster user if the login
+service is down.
+
+- **Google:** issuer `https://accounts.google.com`. Google sends no groups, so list people by email,
+  or set `domain = "acme.com"`.
+- **Okta:** add `scopes = ["groups"]` and a groups claim to the application.
+- **Microsoft:** issuer `https://login.microsoftonline.com/TENANT-ID/v2.0`. Give people app roles and
+  set `groups_claim = "roles"`. Emails don't work there, because Microsoft does not verify them.
+
+**People page:** admins give and take roles on the People page, beside the rules in the file. Both
+count at once, also for people who are signed in. Rules in the file can only be changed in the file.
+
+## Approvals
+
+Changes you choose need a second admin. The request is kept exactly as it was sent. Once another
+admin says yes, the person who asked can send that request once, within a day. It runs with their
+own rights, checked again at that time, so a yes never gives anyone more rights.
+
+## Private data
+
+Hide fields in messages from everyone except the people an admin lists, set on a page. Data is
+hidden on the server, so it never reaches a browser, search or export.
+
+## Activity log
+
+Every sign-in, change, refusal and alert is written as JSON lines, one file per month, kept for
+`--activity-months` (default 12). A change is written before it is made and its result after.
+
+Send it on as it is written, to Splunk, Datadog, Vector, Fluent Bit or anything that takes JSON lines
+over HTTPS:
+
+```sh
+vayu-console-enterprise --activity-forward https://logs.acme.com/kafka \
+  --activity-forward-header "Authorization: Bearer TOKEN"
+```
+
+How far it got is kept, so nothing is left out when that system or the console is away for a while.
+
+## Alerts
+
+The console watches each cluster with its own account and tells people when something is wrong, and
+when it is right again, by mail or chat. A problem that stays is sent once. Mail needs `--smtp-url`
+and `--mail-from`; a chat or log server inside the company with its own CA needs `--alert-ca`.
+
+## Balancing
+
+Balances brokers by how busy and how full each one is, not by how many partitions it has. The console
+watches how much is written to every partition and works out the few moves that help most; leader
+changes cost nothing, so those come first. A person starts the moves, or the console makes them by
+itself inside the hours an admin chose.
+
+## Cluster copy
+
+Copies another cluster into this one with MirrorMaker 2, run by this cluster's own Kafka Connect, and
+helps you switch applications over. Everything about a copy is kept in Connect, so it goes on without
+the console.
+
+## AI agents
+
+On the AI agents page an admin gives each agent its own key, limits and rights. Agents connect over
+MCP at `/api/mcp`, never with a cluster password. What an agent asks is checked like a click by a
+person: roles, approvals, private data and the activity log all apply. Needs company login (`--sso`).
+Put the console behind HTTPS if agents run on other machines.
+
+## Options
+
+The Enterprise console takes every [console option](/guides/console/#run-it), plus:
+
+| Option | Variable | |
+|---|---|---|
+| `--licence-file FILE` | `VAYU_CONSOLE_LICENCE_FILE` | where the licence is kept |
+| `--sso FILE` | `VAYU_CONSOLE_SSO` | company login and roles |
+| `--data-dir DIR` | `VAYU_CONSOLE_DATA_DIR` | activity, roles and alert settings; give it a disk that stays |
+| `--activity-months N` | `VAYU_CONSOLE_ACTIVITY_MONTHS` | how long the activity log is kept (default 12) |
+| `--activity-forward URL` | `VAYU_CONSOLE_ACTIVITY_FORWARD` | send the activity log on as JSON lines |
+| `--activity-forward-header H` | `VAYU_CONSOLE_ACTIVITY_FORWARD_HEADER` | a header for that, such as `Authorization: Bearer TOKEN` |
+| `--smtp-url URL` | `VAYU_CONSOLE_SMTP_URL` | mail server for alerts |
+| `--mail-from ADDRESS` | `VAYU_CONSOLE_MAIL_FROM` | sender of alert mails |
+| `--alert-ca PEM` | `VAYU_CONSOLE_ALERT_CA` | CA of a chat or log server inside the company |
+
+<Aside type="note">
+If the licence ends, company login and the Enterprise pages stop, and people sign in with their own
+cluster users, as in the free console. Nobody is locked out and nothing is left open. What you set
+up stays on the console's disk and comes back with a renewed licence.
+</Aside>

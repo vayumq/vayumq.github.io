@@ -18,7 +18,9 @@ The [changelog](https://github.com/vayumq/vayumq/blob/main/CHANGELOG.md) lists t
 | **0.6** | Zero-copy fetch, topic compression and flush settings, and the admin API. VayuMQ Console, VayuMQ Connect and `vayu mcp` moved out of the broker. |
 | **0.7** | Broker-only nodes, several disks per broker, eligible leader replicas, Kerberos, delegation tokens, new quotas, an optional node journal and SASL login for librdkafka clients |
 | **0.8.0** | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) (KIP-1071), [tiered storage](/guides/tiered-storage/) (KIP-405) and [named listeners](/guides/cluster/#named-listeners) |
-| **0.9.0** (current) | [S3 topics](/guides/s3-topics/) (KIP-1150), [Terraform](/guides/terraform/) support, an automatic `min.insync.replicas` default and several bootstrap addresses for `vayu -b` |
+| **0.9.0** | [S3 topics](/guides/s3-topics/) (KIP-1150), [Terraform](/guides/terraform/) support, an automatic `min.insync.replicas` default and several bootstrap addresses for `vayu -b` |
+| **0.9.1** | Clusters with thousands of partitions recover in seconds after a crash (tested with 10,000 partitions), and `vayu bench` works against a cluster |
+| **0.9.2** (current) | Fix: after a whole-cluster crash or power cut, every partition gets a leader again and no acknowledged record is lost. [Test results](/internals/testing/#release-092) |
 
 0.8.0 also fixes connections from Java clients older than 3.9, offset commit timeouts under
 load and incorrect broker ports on additional listeners. See the
@@ -27,5 +29,4 @@ load and incorrect broker ports on additional listeners. See the
 ## Next
 
 - Reduce CPU time per MB of data.
-- Add Iceberg topics.
 - Build a Kubernetes operator.

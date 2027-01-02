@@ -1,0 +1,84 @@
+---
+title: Enterprise broker features
+description: Encryption at rest, leader pinning, broker-side schema validation and Apache Iceberg tables in VayuMQ Enterprise.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Each feature is turned on per topic with a topic config, with any Kafka tool
+(`kafka-topics.sh --config`, `kafka-configs.sh`, Terraform) or `vayu-enterprise topic create --config`.
+Turning one on needs a valid licence. If the licence ends, topics that already use a feature keep
+working. `vayu-enterprise features --data-dir DIR` shows each feature and how many topics use it.
+
+## Encryption at rest
+
+Records are stored encrypted with AES-256-GCM, on the brokers' disks and in
+[tiered storage](/guides/tiered-storage/). Clients see no difference.
+
+| Topic config | |
+|---|---|
+| `vayu.encryption.enable=true` | new records of the topic are stored encrypted |
+
+Create the key file once and give every broker the same file, with
+`--encryption-key-file /etc/vayumq/keys` (or `VAYU_ENCRYPTION_KEY_FILE`):
+
+```sh
+umask 077
+echo "1 $(openssl rand -base64 32)" > /etc/vayumq/keys
+```
+
+To rotate the key, add a line with a higher number (`2 ...`) and restart the brokers one at a time.
+Keep the old lines: they read older data.
+
+<Aside type="danger" title="Back up the key file">
+If you lose the key file, the encrypted data is lost. Nobody can recover it, us included. Keep a
+copy somewhere safe, away from the brokers, and check that you can restore it.
+</Aside>
+
+## Leader pinning
+
+Keeps a topic's partition leaders in the racks or zones you choose, for example next to the
+applications that use the topic, when a replica is there. Brokers need `--broker-rack`.
+
+| Topic config | |
+|---|---|
+| `vayu.leaders.preferred.racks=zone-a,zone-b` | leaders stay in these racks when a replica is there |
+
+## Schema validation
+
+The broker refuses records that don't carry a schema id the Schema Registry knows, so a wrong
+producer can't put unreadable data into a topic. Brokers need `--schema-registry`.
+
+| Topic config | |
+|---|---|
+| `vayu.key.schema.validation=true` | record keys must carry a known schema id |
+| `vayu.value.schema.validation=true` | record values must carry a known schema id |
+
+## Iceberg tables
+
+A topic is also written as an [Apache Iceberg](https://iceberg.apache.org) table in
+`<warehouse>/<topic>`, so engines that read Iceberg can query it without a separate
+pipeline.
+
+| Topic config | |
+|---|---|
+| `vayu.iceberg.enabled=true` | the topic is also an Iceberg table |
+| `vayu.iceberg.mode=raw` | columns `partition, offset, timestamp, key, value, headers` (default) |
+| `vayu.iceberg.mode=schema` | Avro values become typed columns (needs `--iceberg-schema-registry`) |
+
+| Broker flag | Variable | |
+|---|---|---|
+| `--iceberg-warehouse URI` | `VAYU_ICEBERG_WAREHOUSE` | `s3://bucket/prefix`. Without it, Iceberg is off on this broker |
+| `--iceberg-endpoint URL` | `VAYU_ICEBERG_ENDPOINT` | an S3-compatible endpoint, for example MinIO `http://minio:9000` |
+| `--iceberg-region R` | `VAYU_ICEBERG_REGION` | default from `AWS_REGION` |
+| `--iceberg-interval-ms MS` | `VAYU_ICEBERG_INTERVAL_MS` | how often each table gets a commit; default 60000 |
+| `--iceberg-schema-registry URL` | `VAYU_ICEBERG_SCHEMA_REGISTRY` | needed for `vayu.iceberg.mode=schema` |
+
+Credentials come from the usual AWS variables, web identity or the instance profile. Give every
+broker the same flags. The writer runs inside the broker, so TLS and SASL on every listener are
+fine.
+
+<Aside type="caution" title="Iceberg tables are not encrypted by VayuMQ">
+Iceberg tables hold records in clear. Don't turn it on for a topic that must stay encrypted unless
+the warehouse is encrypted too (for example S3 SSE-KMS).
+</Aside>

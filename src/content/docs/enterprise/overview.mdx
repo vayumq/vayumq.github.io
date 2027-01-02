@@ -1,0 +1,40 @@
+---
+title: VayuMQ Enterprise
+description: What VayuMQ Enterprise adds to the free Community broker, how the licence works, and where to start.
+---
+
+VayuMQ Enterprise is the same broker as VayuMQ Community, plus features that larger companies ask
+for, and a console for teams. Everything in Community stays free, with no node, core or time limit.
+
+| | Community (`vayu`) | Enterprise (`vayu-enterprise`) |
+|---|---|---|
+| Licence | AGPL-3.0, free | Commercial, a licence file from the customer portal |
+| Broker | Everything in the [public repository](https://github.com/vayumq/vayumq) | The same broker, plus the features below |
+| [Encryption at rest](/enterprise/broker/#encryption-at-rest) (AES-256-GCM, also in tiered storage) | | ✓ |
+| [Leader pinning](/enterprise/broker/#leader-pinning) to racks or zones | | ✓ |
+| [Broker-side schema validation](/enterprise/broker/#schema-validation) | | ✓ |
+| [Apache Iceberg tables](/enterprise/broker/#iceberg-tables) from topics | | ✓ |
+| [Enterprise console](/enterprise/console/): company login (OIDC), roles, approvals, private data, activity log, alerts, balancing, cluster copy, AI agents | | ✓ |
+| Support | GitHub and Discord | Commercial support |
+
+## How the licence works
+
+- **No network needed.** The licence is a file the broker checks on its own machine. The broker
+  never calls us. `vayu-enterprise licence activate` is the only command that uses the network,
+  and only when you run it.
+- **Nothing is taken away.** If the licence ends or is missing, everything you already have keeps
+  working, encrypted topics included. Only turning a feature on for a topic needs a valid licence.
+- **A renewed licence is picked up without a restart.**
+- **Try it for 30 days.** Sign up in the [customer portal](https://portal.vayumq.com) to get a trial
+  licence and the downloads.
+
+## Start here
+
+1. [Install the Enterprise broker](/enterprise/install/) on Linux, Docker or Kubernetes, and add
+   the licence.
+2. Already on Community? [Move to Enterprise](/enterprise/install/#from-community) with a rolling
+   restart on the same data.
+3. [Set up the Enterprise console](/enterprise/console/) with your company login.
+
+`vayu-enterprise --version` prints `VayuMQ Enterprise <version>`. The admin API
+(`/v1/overview`: `edition`, `licence`) and the startup banner say the same.

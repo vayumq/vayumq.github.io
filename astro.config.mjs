@@ -53,6 +53,10 @@ export default defineConfig({
             'guides/console',
           ],
         },
+        {
+          label: 'Enterprise',
+          items: ['enterprise/overview', 'enterprise/install', 'enterprise/broker', 'enterprise/console'],
+        },
         { label: 'Reference', items: ['reference/configuration', 'reference/cli'] },
         { label: 'Internals', items: ['internals/architecture', 'internals/testing', 'internals/benchmarks'] },
         { label: 'Project', items: ['project/roadmap', 'project/license'] },

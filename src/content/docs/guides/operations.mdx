@@ -39,8 +39,8 @@ is not finished.
 </Steps>
 
 **How rollback works.** The cluster stays at its old metadata level until every node supports
-the new level. This includes broker-only nodes. During an upgrade to 0.8.0, you can still
-return a node to 0.7 before finalization.
+the new level. This includes broker-only nodes. During an upgrade to 0.9.2, you can still
+return a node to 0.9.1 before finalization.
 
 <Aside type="caution" title="Rollback ends at finalization">
 After finalization the old binary refuses to start on the node's data. Restart the node with
@@ -55,11 +55,14 @@ the new binary.
 | 10 | 0.8 | [Kafka Streams groups](/guides/kafka-streams/#streams-groups-kip-1071) |
 | 11 | 0.8 | [Tiered storage](/guides/tiered-storage/) |
 | 12 | 0.9 | [S3 topics](/guides/s3-topics/) |
+| 13 | Enterprise 0.9.2 | Enterprise feature state (used only by VayuMQ Enterprise; Community goes from 12 to 14) |
+| 14 | 0.9.1 | Batched ISR changes and replica fetches, so clusters with thousands of partitions recover quickly after a crash |
+| 15 | 0.9.2 | A node back from a crash stays in the ISR of topics that fsync before every ack (the default), so a whole-cluster crash keeps every partition electable. See [Testing](/internals/testing/#release-092) |
 
 [Named listeners](/guides/cluster/#named-listeners) need no new metadata level.
 
-`tests/upgrade.sh` covered upgrades from 0.7.0 and 0.6.0 to 0.8.0 under load. It tested
-rollback before and after finalization. See the [test results](/internals/testing/).
+`tests/upgrade.sh` covered upgrades from 0.9.1 and 0.9.0 to 0.9.2 under load, and earlier from
+0.7.0 and 0.6.0 to 0.8.0. It tested rollback before and after finalization. See the [test results](/internals/testing/).
 
 ## Maintenance mode
 

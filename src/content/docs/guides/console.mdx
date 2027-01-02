@@ -9,10 +9,12 @@ Use VayuMQ Console to check cluster health, find a record, investigate group lag
 a topic config. The `vayu-console` program connects as an Apache Kafka® client.
 
 <Aside type="note" title="Early access">
-VayuMQ Console is in early access and its repository is not public yet. To try it, contact the
-VayuMQ team through [vayumq.com](https://vayumq.com). Until 0.5 a console ran inside the broker
-(`vayu start --console`); since 0.6 it is this separate program, and `vayu console` only prints
-where it moved.
+VayuMQ Console is in early access. Its source is public at
+[github.com/vayumq/console](https://github.com/vayumq/console) (AGPL-3.0), and there is no
+prebuilt package yet: build it with `(cd ui && npm ci && npm run build) && cargo build --release`.
+The Enterprise console, with company login, roles and approvals, comes as a package from the
+customer portal. Until 0.5 a console ran inside the broker (`vayu start --console`); since 0.6 it
+is this separate program, and `vayu console` only prints where it moved.
 </Aside>
 
 ## Run it

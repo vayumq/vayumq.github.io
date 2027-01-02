@@ -12,6 +12,22 @@ The tests check that consumers can read back every acknowledged record. You can 
 
 ## Results
 
+### Release 0.9.2
+
+0.9.2 fixes a data-safety bug found by the clock-skew Jepsen test: after every node crashed at
+once, partitions could stay without a leader, and the last acknowledged records could be lost.
+0.9.0 and 0.9.1 have it; upgrade to 0.9.2.
+
+| Test | What it does | Result |
+|---|---|---|
+| `tests/kill-all.sh` | `kill -9` every node of a 3-node cluster at once (or one, then the rest), restart in a random order, 20 rounds | 1,261,555 acked, all found, 0 lost, 0 duplicated, 0 out of order |
+| `tests/jepsen/` with `VAYU_JEPSEN_SKEW` | Jepsen's queue test, two nodes on skewed clocks (+300 s running 10% fast, -180 s running 10% slow), partitions, kill, pause | 6 of 6 runs valid, up to 7 whole-cluster kills per run. 0.9.0 and 0.9.1 failed it |
+| `tests/crash.sh` with `POWERCUT=1` | 20 power cuts under load: [LazyFS](https://github.com/dsrhaslab/lazyfs) drops every write not yet fsynced | 1,649,998 acked, all found, 0 lost, 0 duplicated, 0 out of order |
+| `tests/scale.sh` | 10,000 partitions on 3 nodes (RF 3): a record into each, restart every node, `kill -9` one | every record read back; leaders again 1 s after the kill |
+| `tests/upgrade.sh` | Upgrade 0.9.1 → 0.9.2 under load, rollback before and after finalization | 148,463 acked, every one read, 0 lost, 0 duplicated, replicas byte-identical |
+| `tests/upgrade.sh` | Upgrade 0.9.0 → 0.9.2 under load | 72,371 acked, every one read, 0 lost, 0 duplicated |
+| `tests/failover.sh`, `partition.sh`, `transactions.sh`, `elr.sh`, `disk-loss.sh`, `jbod.sh`, `cluster-ops.sh`, `majority-loss.sh` | Rerun on the 0.9.2 code | all pass |
+
 ### Release 0.8.0
 
 All 44 cluster test scripts passed. The release also passed the five-client Apache Kafka®
@@ -35,9 +51,9 @@ These results include earlier releases.
 | `tests/crash.sh` | `kill -9` a single node under load, 5 times | 340,216 acked, 0 lost, 0 duplicated |
 | `tests/failover.sh` | `kill -9` the partition leader of a 3-node cluster, 10 times | 799,358 acked, 0 lost, 0 duplicated |
 | `tests/partition.sh` | Cut, slow and pause network links between nodes, 82 rounds | 6,536,860 acked, 0 lost, 0 duplicated |
-| `tests/jepsen/` | Jepsen's Kafka test suite, 5 nodes: partitions, kill, pause, transactions | 0.9.0 (2026-12-31): queue, transactions and list-append (strict serializable) workloads valid, with kills, pauses and network cuts |
+| `tests/jepsen/` | Jepsen's Kafka test suite, 5 nodes: partitions, kill, pause, transactions | 0.9.0 (2026-12-31): queue, transactions and list-append (strict serializable) workloads valid, with kills, pauses and network cuts. With skewed clocks only 0.9.2 is valid (see above) |
 | `tests/transactions.sh` | `kill -9` the transaction coordinator and leaders | 6,000 of 6,000 read exactly once |
-| `compat/run.sh` | 25 scenarios across 5 Kafka clients, plus a perf test | 26 of 26 pass |
+| `compat/run.sh` | 50 scenarios across 10 Kafka clients (Java 2.8 to 4.3, librdkafka 1.9 and 2.16, Go, Node), plus perf and transaction tests | 57 of 57 pass |
 | `compat/admin-scripts.sh` | Apache Kafka 4.3.1 admin tools against a 3-node cluster, output checked | 18 of 18 scenarios pass |
 | `tests/upgrade.sh` | Rolling upgrade 0.4.0 → 0.5.0 under load, with rollbacks before and after finalizing | 220,552 acked, 0 lost, 0 duplicated |
 | `tests/elr.sh` | 3 nodes, min.insync.replicas=2: stop both followers, `kill -9` the leader, restart | the eligible replica leads; 19,208 acked, 0 lost, 0 duplicated |
@@ -53,6 +69,7 @@ These results include earlier releases.
   acks=all, every one read back, 0 lost, 0 duplicated, 0 out of order.
 - **3-day soak**: 3 nodes on AWS, 408 kills and restarts (340 `kill -9`), on a 0.4.0 build:
   51,840,315 records acknowledged, every one read back once and in order, 0 lost, no leak.
+  A 3-day soak of a 0.9.1 build started on 2027-01-01.
 
 ### Jepsen
 
@@ -69,8 +86,8 @@ fixed in 0.3.0. [Details](https://github.com/vayumq/vayumq/blob/main/tests/jepse
 ### Not proven yet
 
 - No independent Jepsen analysis (our own Jepsen runs pass).
-- No power-loss tests: `kill -9` keeps the page cache, so it cannot tell "fsynced before ack"
-  from "acked from the page cache". Deterministic simulation and power-cut tests are planned.
+- No finished multi-day soak of 0.9 yet, and no deterministic simulation.
+- Power cuts are tested on one node with LazyFS, not by cutting power to real machines.
 
 ## Protocol fuzzing
 
@@ -106,7 +123,7 @@ KILLS=5 tests/crash.sh        # default 10 kills
 <Proof name="crash" alt="Terminal: crash test with 5 kills, PASS, 340216 acked, 0 lost, 0 duplicated" caption="340,216 messages acknowledged across 5 kill -9s: all found, 0 lost, 0 duplicated, 0 out of order." />
 
 <Aside type="note">
-`kill -9` kills the process but not the operating system, so the page cache survives. This test therefore cannot tell "fsynced before ack" from "acked from the page cache"; only a power-loss test can (planned: deterministic simulation and VM power-cut tests). VayuMQ's fsync-before-ack is visible in the code (`make_durable` in `src/data.rs`).
+`kill -9` kills the process but not the operating system, so the page cache survives. This test therefore cannot tell "fsynced before ack" from "acked from the page cache"; only a power-loss test can: `POWERCUT=1 tests/crash.sh` runs the broker on LazyFS, which drops every write not yet fsynced. VayuMQ's fsync-before-ack is visible in the code (`make_durable` in `src/data.rs`).
 </Aside>
 
 ## Integration scripts
@@ -115,7 +132,7 @@ Each script in `tests/` starts real `vayu` processes (1 to 5 nodes), drives them
 
 | Area | Scripts |
 |---|---|
-| Durability | `tiered-storage.sh`, `crash.sh` (kill -9 a single node), `failover.sh`, `partition.sh` (network splits), `elr.sh`, `disk-guard.sh`, `disk-loss.sh`, `jbod.sh` |
+| Durability | `tiered-storage.sh`, `crash.sh` (kill -9 a single node; `POWERCUT=1` for power cuts), `kill-all.sh` (every node at once), `scale.sh` (10,000 partitions), `failover.sh`, `partition.sh` (network splits), `elr.sh`, `disk-guard.sh`, `disk-loss.sh`, `jbod.sh` |
 | Cluster operations | `listeners.sh`, `cluster.sh`, `cluster-create.sh`, `cluster-ops.sh`, `cli-failover.sh`, `controlled-shutdown.sh`, `maintenance.sh`, `cancel-remove.sh`, `auto-repair.sh`, `majority-loss.sh`, `rack.sh`, `broker-only.sh`, `upgrade.sh` (rolling upgrade and rollback) |
 | Security | `cluster-tls.sh`, `cluster-security.sh`, `acl-quota.sh`, `quotas.sh`, `audit-cluster.sh`, `gssapi.sh` (Kerberos), `delegation-tokens.sh` |
 | Kafka features | `commit-storm.sh`, `streams-groups.sh`, `transactions.sh`, `streams-eos.sh` (Kafka Streams exactly-once), `consumer-protocol.sh` (KIP-848), `share-groups.sh` and `share-backoff.sh` (queues under kill -9), `delete-records.sh`, `alter-configs.sh` |
