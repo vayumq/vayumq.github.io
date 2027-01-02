@@ -1,6 +1,6 @@
 ---
 title: Enterprise broker features
-description: Encryption at rest, leader pinning, broker-side schema validation and Apache Iceberg tables in VayuMQ Enterprise.
+description: Encryption at rest, leader pinning, schema validation, Iceberg tables, deletion protection, roles, registry access control, restore, cluster links, FIPS and the debug bundle in VayuMQ Enterprise.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -82,3 +82,146 @@ fine.
 Iceberg tables hold records in clear. Don't turn it on for a topic that must stay encrypted unless
 the warehouse is encrypted too (for example S3 SSE-KMS).
 </Aside>
+
+## Topic deletion protection
+
+Stops a topic from being deleted by mistake, for everyone, super users included.
+
+- One topic: `vayu.deletion.protected=true`. Set it back to `false` to delete the topic.
+- The whole cluster: `vayu-enterprise topic-deletion disable` (and `enable`, `status`). It is stored
+  in the cluster's metadata, so every broker refuses at once and it stays after a restart.
+
+A refused delete gets Kafka's `TOPIC_DELETION_DISABLED` with the reason. Turning protection on
+needs a licence; turning it off never does.
+
+## Roles
+
+A role is a name that holds ACLs, like a user. People get the role's ACLs by being members.
+ACLs on `Role:<name>` are added with any Kafka tool (`vayu acl add --allow-principal Role:ops ...`,
+`kafka-acls.sh`).
+
+```sh
+vayu-enterprise role create ops
+vayu-enterprise role assign ops alice bob Group:platform
+vayu acl add --allow-principal Role:ops --operation Write --topic orders
+vayu-enterprise role list | describe ops | unassign ops bob | delete ops
+```
+
+An ALLOW on any of a person's roles allows; a DENY on any of them wins. Changing roles needs ALTER
+on the cluster. The `role` and `topic-deletion` commands talk to a broker's admin API
+(`--admin URL` or `VAYU_ADMIN_URL`, login from `VAYU_USERNAME` and `VAYU_PASSWORD`).
+
+## Groups from your identity provider
+
+With OAUTHBEARER logins, the groups in each person's token can carry ACLs:
+
+```sh
+vayu-enterprise start ... --oauthbearer-groups-claim groups   # or realm_access.roles for Keycloak
+vayu acl add --allow-principal Group:data-eng --operation Read --topic events
+```
+
+Each group becomes `Group:<name>`, and a role can have groups as members. Groups come from the
+token at login and end with it.
+
+## Schema Registry access control
+
+Start the broker with `--schema-registry-authz` (and `--authorizer`). Each request then needs an
+ACL, given with `vayu acl`:
+
+| Request | Operation |
+|---|---|
+| read a subject, a schema, a version; check compatibility | `Read` |
+| register a schema | `Write` |
+| delete a subject or version | `Delete` |
+| read or change a subject's compatibility or mode | `DescribeConfigs`, `AlterConfigs` |
+
+```sh
+vayu acl add --allow-principal User:app --operation Read --registry-subject orders- --resource-pattern-type prefixed
+vayu acl add --allow-principal Role:schema-admins --operation AlterConfigs --registry-global
+```
+
+`--registry-global` covers the whole registry, including the global config and mode. Lists of
+subjects show only what the person may read. Reading a schema by id needs `Read` on a subject that
+uses it.
+
+## Restore a topic from tiered storage
+
+When a cluster or its disks are lost, topics that were in tiered storage can come back from the
+bucket. Create the topic again on a cluster with the same bucket, with the same partition count:
+
+```sh
+vayu-enterprise topic create orders --partitions 6 \
+  --config remote.storage.enable=true --config vayu.remote.recovery=true
+```
+
+Each partition gets back every segment that was uploaded, at its old offsets, and new records go
+after them. Writes wait (a retriable error) until the partition is restored. If the bucket holds
+more than one earlier topic with that name, set `vayu.remote.recovery` to the old topic's id (the
+broker log lists them).
+
+<Aside type="caution" title="What a restore brings back">
+Only segments that reached the bucket: the newest records, in the segment that was still open,
+are lost. Consumer group offsets, users and ACLs are not in the bucket and are not restored.
+</Aside>
+
+## Cluster links for disaster recovery
+
+A second cluster keeps a read-only copy of topics from another cluster (VayuMQ, Apache Kafka or
+any Kafka-compatible one), with the same offsets, and the committed offsets of consumer groups.
+If the first cluster is lost, you promote the copy and point your apps at it.
+
+Put a link file on every broker of the copy cluster and start them with `--link-file`:
+
+```toml
+[[link]]
+name = "dc1"
+bootstrap = "a1.dc1:9093,a2.dc1:9093"
+ca = "/etc/vayu/dc1-ca.pem"              # TLS; or tls = true for public CAs
+sasl_mechanism = "SCRAM-SHA-512"          # optional
+username = "link-dc1"
+password_file = "/etc/vayu/dc1.password"
+topics = ["orders", "payments.*"]         # * matches any text
+groups = ["*"]
+```
+
+- Matching topics appear as mirror topics with the same partition count and retention. Clients
+  can read them; writes are refused.
+- Every record lands at the same partition and offset, transactions included.
+- Committed offsets of matching groups are copied every 10 seconds, into groups that have no
+  members on the copy cluster.
+- `vayu-enterprise link status` shows how far behind each partition is.
+
+Fail over:
+
+```sh
+vayu-enterprise link promote orders    # now a normal topic that takes writes
+```
+
+Then start your apps against the copy cluster. Consumers go on from their synced offsets.
+Promoting never needs a licence.
+
+<Aside type="note" title="Limits of the first version">
+Replication is asynchronous: what the copy had not fetched when the first cluster was lost is
+missing. ACLs, users, Schema Registry subjects and topic setting changes after creation are not
+copied. If the source gets more partitions, add them to the mirror by hand. If the source loses
+data the copy already has (an unclean election there), that partition stops copying and
+`link status` says why. Going back to the first cluster means a new link in the other direction
+into empty topics.
+</Aside>
+
+## FIPS build
+
+A build of `vayu-enterprise` where all cryptography (TLS, SCRAM, token signatures, encryption at
+rest, S3 signing) runs in the AWS-LC FIPS 140-3 validated module, and TLS offers only FIPS-approved
+cipher suites. `vayu-enterprise version` says `Enterprise FIPS`. It is a separate download for
+Linux x86_64; ask for it through the customer portal.
+
+## Debug bundle
+
+```sh
+vayu-enterprise debug bundle --admin http://127.0.0.1:9644 --log /var/log/vayumq.log --data-dir /var/lib/vayumq
+```
+
+Writes one `.tar.gz` for support: version, cluster status, topics and their configs, ACLs, user
+names, roles, metrics, system facts (kernel, memory, disks, limits, clock) and the broker log.
+Passwords, keys, the user store, the licence file and record data are never put in it.
