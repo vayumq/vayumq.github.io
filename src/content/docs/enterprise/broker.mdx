@@ -1,6 +1,6 @@
 ---
 title: Enterprise broker features
-description: Encryption at rest, leader pinning, schema validation, Iceberg tables, deletion protection, roles, registry access control, restore, cluster links, FIPS and the debug bundle in VayuMQ Enterprise.
+description: Encryption at rest, leader pinning, schema validation, Iceberg tables, deletion protection, roles, registry access control, backup and restore, cluster links, FIPS and the debug bundle in VayuMQ Enterprise.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -120,8 +120,9 @@ vayu-enterprise start ... --oauthbearer-groups-claim groups   # or realm_access.
 vayu acl add --allow-principal Group:data-eng --operation Read --topic events
 ```
 
-Each group becomes `Group:<name>`, and a role can have groups as members. Groups come from the
-token at login and end with it.
+Each group becomes `Group:<name>`, and a role can have groups as members. Groups are read from
+the token at each login. To make a removed group take effect quickly, have clients log in again
+every few minutes: `--connections-max-reauth-ms 300000` (Kafka clients do it on their own).
 
 ## Schema Registry access control
 
@@ -144,25 +145,43 @@ vayu acl add --allow-principal Role:schema-admins --operation AlterConfigs --reg
 subjects show only what the person may read. Reading a schema by id needs `Read` on a subject that
 uses it.
 
-## Restore a topic from tiered storage
+## Backup and restore
 
-When a cluster or its disks are lost, topics that were in tiered storage can come back from the
-bucket. Create the topic again on a cluster with the same bucket, with the same partition count:
+Tiered storage keeps the records. The backup keeps everything else: start every broker with
 
 ```sh
-vayu-enterprise topic create orders --partitions 6 \
-  --config remote.storage.enable=true --config vayu.remote.recovery=true
+vayu-enterprise start ... --backup-url s3://my-bucket/vayu   # or VAYU_BACKUP_URL
 ```
 
-Each partition gets back every segment that was uploaded, at its old offsets, and new records go
-after them. Writes wait (a retriable error) until the partition is restored. If the bucket holds
-more than one earlier topic with that name, set `vayu.remote.recovery` to the old topic's id (the
-broker log lists them).
+Each broker then writes, every minute and only when something changed: users (SCRAM keys, never
+passwords), ACLs, roles and the other Enterprise settings, every topic with its partitions and
+configs, consumer group offsets, and the Schema Registry's schemas. Options:
+`--backup-endpoint URL` for S3-compatible storage such as MinIO, `--backup-interval-ms`.
+
+After losing a cluster, start a new one with the same `--backup-url` (and the same tiered storage
+bucket), then:
+
+```sh
+vayu-enterprise restore start
+vayu-enterprise restore status
+```
+
+Users, ACLs, roles and settings come back; topics are created again with their partitions and
+configs, and topics with tiered storage get their records back at their old offsets; schemas keep
+their ids; each group's offsets come back, capped at what was restored. A new empty cluster never
+overwrites a backup that is already in the bucket.
 
 <Aside type="caution" title="What a restore brings back">
-Only segments that reached the bucket: the newest records, in the segment that was still open,
-are lost. Consumer group offsets, users and ACLs are not in the bucket and are not restored.
+Records come back from tiered storage only once their segment was uploaded, which happens when a
+segment closes. To bound the loss, let segments close by time, for example `segment.ms=600000`
+(at most about 10 minutes). Keep the bucket private and encrypted (for example S3 SSE-KMS): the
+backup holds the SCRAM keys, as the brokers' disks do.
 </Aside>
+
+One topic can also be restored on its own: create it with the same partition count and
+`--config remote.storage.enable=true --config vayu.remote.recovery=true`. If the bucket holds more
+than one earlier topic with that name, set `vayu.remote.recovery` to the old topic's id (the broker
+log lists them).
 
 ## Cluster links for disaster recovery
 
@@ -182,6 +201,9 @@ username = "link-dc1"
 password_file = "/etc/vayu/dc1.password"
 topics = ["orders", "payments.*"]         # * matches any text
 groups = ["*"]
+acls = true                               # copy ACLs
+schemas = true                            # copy the Schema Registry, same schema ids
+users_from = "s3://dc1-bucket/vayu"       # the source's --backup-url: copy its users
 ```
 
 - Matching topics appear as mirror topics with the same partition count and retention. Clients
@@ -189,6 +211,9 @@ groups = ["*"]
 - Every record lands at the same partition and offset, transactions included.
 - Committed offsets of matching groups are copied every 10 seconds, into groups that have no
   members on the copy cluster.
+- New partitions and changes to retention and cleanup settings on the source are copied. ACLs,
+  users and schemas are copied when turned on; what the source removes is removed here too, and
+  what was made on the copy cluster itself is left alone.
 - `vayu-enterprise link status` shows how far behind each partition is.
 
 Fail over:
@@ -198,15 +223,18 @@ vayu-enterprise link promote orders    # now a normal topic that takes writes
 ```
 
 Then start your apps against the copy cluster. Consumers go on from their synced offsets.
-Promoting never needs a licence.
+Transactions that the lost cluster's producers left open are aborted, so read_committed readers
+do not wait for them. Promoting never needs a licence.
 
-<Aside type="note" title="Limits of the first version">
-Replication is asynchronous: what the copy had not fetched when the first cluster was lost is
-missing. ACLs, users, Schema Registry subjects and topic setting changes after creation are not
-copied. If the source gets more partitions, add them to the mirror by hand. If the source loses
-data the copy already has (an unclean election there), that partition stops copying and
-`link status` says why. Going back to the first cluster means a new link in the other direction
-into empty topics.
+To go back to the first cluster later: delete the topics there, then link it to the copy cluster
+the same way, and promote again once it has caught up.
+
+<Aside type="note" title="What to know">
+Copying is asynchronous, as in every cross-region setup: records the copy had not fetched when the
+first cluster was lost are missing (`link status` shows how far behind each partition is,
+usually under a second). If the source loses records the copy already has (an unclean election
+there), that partition stops copying and `link status` says why, so nothing is cut without a
+person.
 </Aside>
 
 ## FIPS build
@@ -214,7 +242,7 @@ into empty topics.
 A build of `vayu-enterprise` where all cryptography (TLS, SCRAM, token signatures, encryption at
 rest, S3 signing) runs in the AWS-LC FIPS 140-3 validated module, and TLS offers only FIPS-approved
 cipher suites. `vayu-enterprise version` says `Enterprise FIPS`. It is a separate download for
-Linux x86_64; ask for it through the customer portal.
+Linux on Intel/AMD and ARM; ask for it through the customer portal.
 
 ## Debug bundle
 
